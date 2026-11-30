@@ -26,6 +26,7 @@ module FullTextSearch
     fixtures :roles
     fixtures :trackers
     fixtures :users
+    fixtures :versions
     fixtures :wiki_pages
     fixtures :wikis
 
@@ -224,6 +225,45 @@ module FullTextSearch
     def test_archived_attachment_wiki_page
       attachment = Attachment.where(container_type: "WikiPage").first
       attachment.container.wiki.project.archive
+      runner = BatchRunner.new
+      runner.synchronize
+      not_archived_projects = Project.where.not(status: Project::STATUS_ARCHIVED)
+      assert_equal([],
+                   Target.pluck(:project_id) - not_archived_projects.pluck(:id))
+    end
+
+    def test_attachment_version
+      attachments = Attachment.where(container_type: "Version")
+      runner = BatchRunner.new
+      runner.synchronize
+      attachment_type_id = FullTextSearch::Type[Attachment].id
+      version_type_id = FullTextSearch::Type[Version].id
+      expected_targets = attachments.collect do |attachment|
+        Target.find_by(source_type_id: attachment_type_id,
+                       source_id: attachment.id)
+      end
+      assert_equal(expected_targets.compact.sort_by(&:id),
+                   Target
+                     .where(source_type_id: attachment_type_id,
+                            container_type_id: version_type_id)
+                     .order(:id))
+    end
+
+    def test_archived_attachment_version
+      version = Version.first
+      attachment = Attachment.generate!(container: version)
+      version.project.archive
+      runner = BatchRunner.new
+      runner.synchronize
+      not_archived_projects = Project.where.not(status: Project::STATUS_ARCHIVED)
+      assert_equal([],
+                   Target.pluck(:project_id) - not_archived_projects.pluck(:id))
+    end
+
+    def test_archived_attachment_news
+      news = News.first
+      attachment = Attachment.generate!(container: news)
+      news.project.archive
       runner = BatchRunner.new
       runner.synchronize
       not_archived_projects = Project.where.not(status: Project::STATUS_ARCHIVED)

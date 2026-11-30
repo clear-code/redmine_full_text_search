@@ -41,11 +41,21 @@ LEFT OUTER JOIN wikis
   ON container_type = 'WikiPage' AND wikis.id = wiki_pages.wiki_id
           JOIN
           .joins(<<-JOIN)
+LEFT OUTER JOIN versions
+  ON container_type = 'Version' AND versions.id = container_id
+          JOIN
+          .joins(<<-JOIN)
+LEFT OUTER JOIN news
+  ON container_type = 'News' AND news.id = container_id
+          JOIN
+          .joins(<<-JOIN)
 JOIN projects
   ON (container_type = 'Document' AND projects.id = documents.project_id) OR
      (container_type = 'Issue' AND projects.id = issues.project_id) OR
      (container_type = 'Message' AND projects.id = boards.project_id) OR
+     (container_type = 'News' AND projects.id = news.project_id) OR
      (container_type = 'Project' AND projects.id = container_id) OR
+     (container_type = 'Version' AND projects.id = versions.project_id) OR
      (container_type = 'WikiPage' AND projects.id = wikis.project_id)
           JOIN
       end

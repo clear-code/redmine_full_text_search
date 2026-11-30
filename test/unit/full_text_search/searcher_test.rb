@@ -26,6 +26,7 @@ module FullTextSearch
     fixtures :roles
     fixtures :trackers
     fixtures :users
+    fixtures :versions
     fixtures :groups_users
     fixtures :wiki_pages
     fixtures :wikis
@@ -305,6 +306,25 @@ module FullTextSearch
       end
       assert_include(attachment.id,
                      attachment_records.collect(&:source_id))
+    end
+
+    def test_version_attachment_respects_view_files_permission
+      version = @project.versions.first || Version.create!(project: @project, name: "1.0")
+      file = uploaded_test_file("testfile.txt", "text/plain")
+      attachment = Attachment.generate!(container: version, file: file)
+      Role.all.each do |role|
+        role.remove_permission!(:view_files)
+      end
+      parameters = {
+        q: "upload",
+        scope: "all",
+        attachments: "1",
+        limit: "-1",
+      }
+      attachment_ids = search(parameters).records.find_all do |record|
+        record.source_type_id == Type.attachment.id
+      end.collect(&:source_id)
+      assert_not_include(attachment.id, attachment_ids)
     end
 
     def test_private_issue_custom_value_invisible

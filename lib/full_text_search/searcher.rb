@@ -317,6 +317,17 @@ module FullTextSearch
         conditions << sub_conditions.join(" ")
       end
 
+      invisible_files_project_ids =
+        project_ids - @request.viewable_project_ids("files")
+      if invisible_files_project_ids.present?
+        conditions << "&!"
+        conditions <<
+          "(in_values(project_id, #{invisible_files_project_ids.join(', ')}) && " +
+          "source_type_id == #{Type.attachment.id} && " +
+          "(container_type_id == #{Type.project.id} || " +
+          "container_type_id == #{Type.version.id}))"
+      end
+
       conditions.join(" ")
     end
 
@@ -328,9 +339,22 @@ module FullTextSearch
         not_search_types -= ["projects"]
       end
       not_search_types.each do |not_search_type|
+        if not_search_type == "files"
+          conditions <<
+            "(source_type_id == #{Type.attachment.id} && " +
+            "(container_type_id == #{Type.project.id} || " +
+            "container_type_id == #{Type.version.id}))"
+          next
+        end
         not_search_type_id = Type[not_search_type].id
         conditions << "source_type_id == #{not_search_type_id}"
-        conditions << "container_type_id == #{not_search_type_id}"
+        if not_search_type == "projects"
+          conditions <<
+            "(container_type_id == #{not_search_type_id} && " +
+            "source_type_id != #{Type.attachment.id})"
+        else
+          conditions << "container_type_id == #{not_search_type_id}"
+        end
       end
 
       conditions
