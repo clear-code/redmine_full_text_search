@@ -91,22 +91,34 @@ JOIN repositories
         return unless entry.file?
         return if find_newer_fts_targets.exists?
 
-        fts_target = nil
-        if @record.from_path
-          from_change =
-            Change
-              .joins(changeset: :repository)
-              .find_by(repositories: {id: repository.id},
-                       changesets: {revision: @record.from_revision},
-                       path: @record.from_path)
-          if from_change
-            fts_target = Target.find_by(source_id: from_change.id,
-                                        source_type_id: Type[from_change].id,
-                                        title: from_change)
+        existing_target = find_fts_target
+        if existing_target.persisted?
+          find_old_fts_targets
+            .where.not(id: existing_target.id)
+            .destroy_all
+          fts_target = existing_target
+        else
+          fts_target = nil
+          if @record.from_path
+            from_change =
+              Change
+                .joins(changeset: :repository)
+                .find_by(repositories: {id: repository.id},
+                         changesets: {revision: @record.from_revision},
+                         path: @record.from_path)
+            if from_change
+              fts_target = Target.find_by(source_id: from_change.id,
+                                          source_type_id: Type[from_change].id)
+            end
           end
+          old_targets = find_old_fts_targets.to_a
+          fts_target ||= old_targets.first
+          if fts_target && fts_target.persisted?
+            extra_old_ids = old_targets.map(&:id) - [fts_target.id]
+            Target.where(id: extra_old_ids).destroy_all if extra_old_ids.any?
+          end
+          fts_target ||= existing_target
         end
-        fts_target ||= find_old_fts_targets.first
-        fts_target ||= find_fts_target
         fts_target.title = target_title
         fts_target.source_id = @record.id
         fts_target.source_type_id = Type[@record.class].id
@@ -255,6 +267,16 @@ JOIN repositories
 
       unless RepositoryEntry.new(repository, new_path, changeset.identifier).file?
         # Since it was deleted from the directory after the move, delete it.
+        fts_target.destroy
+        return
+      end
+
+      if self.class.find_fts_targets_by_path(repository, new_path)
+                   .where(changesets: {id: changeset.id..Float::INFINITY})
+                   .where.not(id: fts_target.id)
+                   .exists?
+        # A file-level Change at `new_path` in the same or a newer commit already
+        # owns its own `fts_target`. Destroy the superseded pre-move target.
         fts_target.destroy
         return
       end

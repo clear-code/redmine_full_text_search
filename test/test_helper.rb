@@ -272,6 +272,20 @@ module SubversionRepositoryBuilder
     repository_url
   end
 
+  def build_move_directory_with_modified_file_repository(dir)
+    repository_url = create_test_repository(dir)
+    work_path = File.join(dir, "work")
+    run_command("svn", "checkout", repository_url, work_path)
+    run_command("svn", "move",
+                File.join(work_path, "dir"), File.join(work_path, "renamed"))
+    File.write(File.join(work_path, "renamed", "b.txt"),
+               "FILE: modified b.txt\n")
+    run_command("svn", "commit",
+                "-m", "Move dir to renamed and modify b.txt",
+                work_path)
+    repository_url
+  end
+
   def build_replace_directory_with_add_repository(dir)
     repository_url = create_test_repository(dir)
 
