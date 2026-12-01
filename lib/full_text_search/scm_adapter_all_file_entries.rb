@@ -57,10 +57,12 @@ module Redmine
             @tag_names = []
             @entry_attributes = nil
             @revision_attributes = nil
+            @text_buffer = nil
           end
 
           def start_element(uri, local_name, qname, attributes)
             @tag_names.push(local_name)
+            @text_buffer = +""
             case local_name
             when "entry"
               @entry_attributes = {
@@ -74,7 +76,27 @@ module Redmine
           end
 
           def end_element(uri, local_name, qname)
+            text = @text_buffer
+            @text_buffer = nil
             case local_name
+            when "name"
+              if text && !text.empty? && @entry_attributes
+                path = "#{@path_prefix}#{text}"
+                @entry_attributes[:name] = CGI.unescape(path)
+                @entry_attributes[:path] = path
+              end
+            when "size"
+              if text && !text.empty? && @entry_attributes
+                @entry_attributes[:size] = Integer(text, 10)
+              end
+            when "author"
+              if text && !text.empty? && @revision_attributes
+                @revision_attributes[:author] = text
+              end
+            when "date"
+              if text && !text.empty? && @revision_attributes
+                @revision_attributes[:date] = Time.iso8601(text).localtime
+              end
             when "entry"
               if @entry_attributes[:kind] == "file"
                 @entries << Entry.new(@entry_attributes)
@@ -88,24 +110,17 @@ module Redmine
           end
 
           def characters(text)
-            case @tag_names.last
-            when "name"
-              path = "#{@path_prefix}#{text}"
-              @entry_attributes[:name] = CGI.unescape(path)
-              @entry_attributes[:path] = path
-            when "size"
-              @entry_attributes[:size] = Integer(text, 10)
-            when "author"
-              @revision_attributes[:author] = text
-            when "date"
-              @revision_attributes[:date] = Time.iso8601(text).localtime
-            end
+            @text_buffer << text if @text_buffer
           end
         end
 
         def all_file_entries(identifier=nil)
-          prefix = url.gsub(root_url, "")
+          parser = URI::RFC2396_PARSER
+          unenc_url = parser.unescape(url.to_s)
+          unenc_root = parser.unescape(root_url.to_s).sub(%r{/+\z}, "")
+          prefix = unenc_root.empty? ? unenc_url : unenc_url.sub(/\A#{Regexp.escape(unenc_root)}/i, "")
           prefix = "/#{prefix}" unless prefix.start_with?("/")
+          prefix = "#{prefix}/" unless prefix.end_with?("/")
           if identifier and identifier.to_i > 0
             identifier = identifier.to_i
           else

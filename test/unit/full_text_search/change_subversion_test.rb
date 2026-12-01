@@ -71,6 +71,18 @@ module FullTextSearch
                    ])
     end
 
+    def test_subpath_out_of_scope_entry_skips_scm_lookup
+      url = "#{self.class.subversion_repository_url}/subversion_test"
+      repository = Repository::Subversion.create(project: @project,
+                                                 url: url)
+      repository.fetch_changesets
+      assert_equal(nil,
+                   RepositoryEntry.in_repo_relative_path(repository,
+                                                         "/other_branch/file.txt"))
+      entry = RepositoryEntry.new(repository, "/other_branch/file.txt", "HEAD")
+      assert_equal(false, entry.exist?)
+    end
+
     def test_fetch_changesets_sub_path
       url = "#{self.class.subversion_repository_url}/subversion_test"
       repository = Repository::Subversion.create(:project => @project,

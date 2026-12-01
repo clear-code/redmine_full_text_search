@@ -1,5 +1,29 @@
+require "uri"
+
 module FullTextSearch
   class RepositoryEntry
+    class << self
+      def subpath_prefix(repository)
+        return nil unless defined?(Repository::Subversion) && repository.is_a?(Repository::Subversion)
+        parser = URI::RFC2396_PARSER
+        unenc_url = parser.unescape(repository.url.to_s).sub(%r{/+\z}, "")
+        unenc_root = parser.unescape(repository.root_url.to_s).sub(%r{/+\z}, "")
+        return nil if unenc_root.empty? || unenc_url.length <= unenc_root.length
+        return nil unless unenc_url.downcase.start_with?("#{unenc_root.downcase}/")
+        unenc_url[unenc_root.length..]
+      end
+
+      def in_repo_relative_path(repository, path)
+        sub_prefix = subpath_prefix(repository)
+        if sub_prefix && path.to_s.start_with?("/")
+          norm = path.to_s.sub(%r{/+\z}, "")
+          return nil unless norm == sub_prefix || norm.start_with?("#{sub_prefix}/")
+          return norm == sub_prefix ? "" : norm[(sub_prefix.length + 1)..]
+        end
+        repository.relative_path(path)
+      end
+    end
+
     attr_reader :path
     def initialize(repository, path, identifier)
       @repository = repository
@@ -29,7 +53,8 @@ module FullTextSearch
     private
     def fetch_entry
       trace("Fetched an entry") do
-        relative_path = @repository.relative_path(@path)
+        relative_path = self.class.in_repo_relative_path(@repository, @path)
+        return nil if relative_path.nil?
         parts = relative_path.to_s.split(%r{[\/\\]}).select {|n| !n.blank?}
         search_path = parts[0..-2].join('/')
         search_name = parts[-1]
