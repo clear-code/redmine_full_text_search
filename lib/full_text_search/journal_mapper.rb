@@ -33,7 +33,7 @@ JOIN projects
       return if issue.nil?
       return unless issue.is_a?(Issue)
 
-      fts_target = find_fts_target
+      fts_target = find_fts_target(options)
       fts_target.source_id = @record.id
       fts_target.source_type_id = Type[@record.class].id
       fts_target.project_id = issue.project_id
@@ -55,7 +55,7 @@ JOIN projects
       fts_target.tag_ids = tag_ids
       fts_target.last_modified_at = @record.updated_on
       fts_target.registered_at = @record.created_on
-      fts_target.save!
+      persist_fts_target(fts_target, options)
     end
   end
 

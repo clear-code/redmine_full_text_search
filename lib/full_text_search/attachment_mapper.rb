@@ -56,7 +56,7 @@ JOIN projects
       return if @record.container_type.nil?
       return unless Type.available?(@record.container_type)
 
-      fts_target = find_fts_target
+      fts_target = find_fts_target(options)
       fts_target.source_id = @record.id
       fts_target.source_type_id = Type[@record.class].id
       fts_target.title = @record.filename
@@ -92,9 +92,12 @@ JOIN projects
         tag_ids.concat((fts_target.tag_ids || []) & Tag.text_extraction_ids)
       end
       fts_target.tag_ids = tag_ids
-      prepare_text_extraction(fts_target) unless options[:skip_extract_content]
-      fts_target.save!
-      extract_content(fts_target, options) unless options[:skip_extract_content]
+      unless options[:skip_extract_content] || options[:extract_text] == :never
+        prepare_text_extraction(fts_target)
+      end
+      if persist_fts_target(fts_target, options) && !options[:skip_extract_content]
+        extract_content(fts_target, options)
+      end
     end
 
     def extract_text

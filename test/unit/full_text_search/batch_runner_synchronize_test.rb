@@ -349,4 +349,36 @@ module FullTextSearch
                    Target.pluck(:project_id) - not_archived_projects.pluck(:id))
     end
   end
+
+  class BatchRunnerDeferEnqueueTest < ActiveSupport::TestCase
+    include ActiveJob::TestHelper
+
+    fixtures :attachments
+    fixtures :documents
+    fixtures :enabled_modules
+    fixtures :enumerations
+    fixtures :issue_statuses
+    fixtures :issues
+    fixtures :projects
+    fixtures :projects_trackers
+    fixtures :roles
+    fixtures :trackers
+    fixtures :users
+
+    def queue_adapter_for_test
+      ActiveJob::QueueAdapters::TestAdapter.new
+    end
+
+    def test_defer_and_enqueue_pending
+      Target.destroy_all
+      runner = BatchRunner.new
+      assert_no_enqueued_jobs(only: ExtractTextJob) do
+        runner.synchronize(project: Project.find(1),
+                           extract_text: :defer)
+      end
+      assert_enqueued_with(job: ExtractTextJob) do
+        runner.enqueue_pending_text_extractions(project: Project.find(1))
+      end
+    end
+  end
 end

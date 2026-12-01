@@ -95,6 +95,12 @@ namespace :full_text_search do
       batch_runner.extract_text(**options)
       wait_queue.call
     end
+
+    desc "Enqueue pending text extraction jobs in batches"
+    task :enqueue_pending => :environment do
+      batch_runner = FullTextSearch::BatchRunner.new(show_progress: true)
+      batch_runner.enqueue_pending_text_extractions(project: ENV["PROJECT"])
+    end
   end
 
   namespace :query_expansion do

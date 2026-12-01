@@ -90,8 +90,21 @@ module FullTextSearch
       @record = record
     end
 
-    def find_fts_target
+    def find_fts_target(options = nil)
+      if options && options[:assume_new]
+        return Target.new(fts_target_keys)
+      end
       Target.find_or_initialize_by(fts_target_keys)
+    end
+
+    def persist_fts_target(fts_target, options = nil)
+      if options && options[:bulk_insert_rows].is_a?(Array) && fts_target.new_record?
+        options[:bulk_insert_rows] << fts_target.attributes.except("id")
+        false
+      else
+        fts_target.save!
+        true
+      end
     end
 
     def destroy_fts_target
@@ -145,8 +158,17 @@ module FullTextSearch
       case options[:extract_text] || :immediate
       when :immediate
         extract_text
+      when :defer, :never
+        nil
       when :later
-        ExtractTextJob.perform_later(fts_target.id)
+        return unless fts_target.persisted?
+        if options[:deferred_extract_jobs].is_a?(Array)
+          job = ExtractTextJob.new(fts_target.id)
+          job.priority = ExtractTextJob.priority + 5
+          options[:deferred_extract_jobs] << job
+        else
+          ExtractTextJob.perform_later(fts_target.id)
+        end
       end
     end
 

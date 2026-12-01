@@ -20,7 +20,7 @@ module FullTextSearch
     end
 
     def upsert_fts_target(options={})
-      fts_target = find_fts_target
+      fts_target = find_fts_target(options)
       fts_target.source_id = @record.id
       fts_target.source_type_id = Type[@record.class].id
       fts_target.project_id = @record.wiki.project_id
@@ -38,7 +38,7 @@ module FullTextSearch
       fts_target.tag_ids = tag_ids | plugin_wiki_extensions_tag_ids
       fts_target.last_modified_at = @record.updated_on
       fts_target.registered_at = @record.created_on
-      fts_target.save!
+      return unless persist_fts_target(fts_target, options)
 
       # When a wiki page moves to another project, its attachments move with it,
       # so we need to update them too.
