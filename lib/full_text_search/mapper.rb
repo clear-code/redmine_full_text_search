@@ -94,6 +94,27 @@ module FullTextSearch
       Target.find_or_initialize_by(fts_target_keys)
     end
 
+    def save_fts_target!(fts_target)
+      if fts_target.persisted? && Target.id_expression_index_exists?
+        return true unless fts_target.changed?
+        updates = {}
+        fts_target.changes.each_key do |column|
+          updates[column] = fts_target[column]
+        end
+        scope = Target.where("(#{Target.table_name}.id + 0) = ?", fts_target.id)
+        if Partition.partitioned? &&
+           !fts_target.registered_at_changed? &&
+           !fts_target.registered_at.nil?
+          scope = scope.where(registered_at: fts_target.registered_at)
+        end
+        scope.update_all(updates)
+        fts_target.changes_applied
+        true
+      else
+        fts_target.save!
+      end
+    end
+
     def destroy_fts_target
       Target.where(fts_target_keys).destroy_all
       # We need to destroy targets for custom values because

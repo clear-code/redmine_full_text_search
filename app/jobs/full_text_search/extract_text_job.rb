@@ -6,7 +6,7 @@ module FullTextSearch
     discard_on ActiveRecord::RecordNotFound
 
     def perform(id)
-      target = Target.find(id)
+      target = Target.find_by_id_using_btree!(id)
       mapper = target.mapper.redmine_mapper
       mapper.extract_text
     end

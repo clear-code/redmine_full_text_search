@@ -163,7 +163,7 @@ JOIN repositories
         end
       end
       set_extracted_content(fts_target, content)
-      fts_target.save!
+      save_fts_target!(fts_target)
     end
 
     private

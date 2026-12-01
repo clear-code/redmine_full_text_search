@@ -121,7 +121,7 @@ JOIN projects
       set_extracted_content(fts_target,
                             content,
                             [@record.description.presence])
-      fts_target.save!
+      save_fts_target!(fts_target)
     end
 
     private

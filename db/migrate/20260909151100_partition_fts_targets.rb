@@ -57,6 +57,8 @@ CREATE UNIQUE INDEX index_fts_targets_on_source_id_and_source_type_id
   ON #{TABLE_NAME} (source_id, source_type_id, registered_at);
 CREATE UNIQUE INDEX index_fts_targets_on_id_and_registered_at
   ON #{TABLE_NAME} (id, registered_at);
+CREATE UNIQUE INDEX IF NOT EXISTS index_fts_targets_on_id_expression
+  ON #{TABLE_NAME} (((id + 0)), registered_at);
     SQL
     create_pgroonga_index
     execute("SELECT pgroonga_command('plugin_register', ARRAY['name', 'sharding']);")
@@ -80,6 +82,8 @@ CREATE TABLE #{WORK_TABLE_NAME} (
     replace_table
     execute(<<~SQL)
 ALTER TABLE #{TABLE_NAME} ADD PRIMARY KEY (id);
+CREATE UNIQUE INDEX IF NOT EXISTS index_fts_targets_on_id_expression
+    ON #{TABLE_NAME} (((id + 0)));
 CREATE UNIQUE INDEX index_fts_targets_on_source_id_and_source_type_id
     ON #{TABLE_NAME} (source_id, source_type_id);
     SQL

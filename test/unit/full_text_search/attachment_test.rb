@@ -49,6 +49,38 @@ module FullTextSearch
                    targets.collect {|target| target.attributes.except("id")})
     end
 
+    def test_find_by_id_using_btree
+      file = uploaded_test_file("testfile.txt", "text/plain")
+      attachment = Attachment.generate!(file: file)
+      target = Target.find_by!(source_id: attachment.id,
+                               source_type_id: Type.attachment.id)
+      assert_equal(target, Target.find_by_id_using_btree!(target.id))
+      if Redmine::Database.postgresql? && Target.id_expression_index_exists?
+        plan_lines = Target.transaction do
+          Target.connection.execute("SET LOCAL enable_seqscan = off")
+          Target.connection.select_values(
+            "EXPLAIN SELECT * FROM #{Target.table_name} " +
+            "WHERE (#{Target.table_name}.id + 0) = #{target.id.to_i} " +
+            "AND registered_at = #{Target.connection.quote(target.registered_at)}"
+          )
+        end
+        plan = plan_lines.join("\n")
+        scanned_indexes =
+          plan.scan(/Index (?:Only )?Scan using (\S+)/).flatten.uniq
+        assert_not_empty(scanned_indexes, plan)
+        access_methods = scanned_indexes.collect do |index_name|
+          Target.connection.select_value(<<~SQL)
+            SELECT am.amname
+              FROM pg_class c
+              JOIN pg_am am ON am.oid = c.relam
+             WHERE c.relname = #{Target.connection.quote(index_name)}
+             LIMIT 1
+          SQL
+        end
+        assert_equal(["btree"], access_methods.uniq, plan)
+      end
+    end
+
     def test_update_issue
       file = uploaded_test_file("testfile.txt", "text/plain")
       content = "this is a text file for upload tests\nwith multiple lines\n"

@@ -64,6 +64,39 @@ module FullTextSearch
       def pgroonga_index_name
         "fts_targets_index_pgroonga"
       end
+
+      def reset_id_expression_index_cache!
+        @id_expression_index_exists = nil
+      end
+
+      def id_expression_index_exists?
+        return false unless Redmine::Database.postgresql?
+        schema_key = connection.current_schema
+        @id_expression_index_exists ||= {}
+        if @id_expression_index_exists.key?(schema_key)
+          return @id_expression_index_exists[schema_key]
+        end
+        @id_expression_index_exists[schema_key] =
+          connection.select_value(<<~SQL).present?
+            SELECT 1
+              FROM pg_class c
+              JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = current_schema()
+               AND c.relname IN (
+                 'index_fts_targets_on_id_expression',
+                 'idx_fts_targets_id_expr_btree'
+               )
+             LIMIT 1
+          SQL
+      end
+
+      def find_by_id_using_btree!(id)
+        if id_expression_index_exists?
+          where("(#{table_name}.id + 0) = ?", id).first!
+        else
+          find(id)
+        end
+      end
     end
 
     scope :attachments,   -> {where(source_type_id: Type.attachment.id)}
