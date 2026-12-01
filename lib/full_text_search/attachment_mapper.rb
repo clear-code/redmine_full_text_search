@@ -97,10 +97,10 @@ JOIN projects
       extract_content(fts_target, options) unless options[:skip_extract_content]
     end
 
-    def extract_text
+    def extract_text(fts_target: nil)
       return unless @record.readable?
 
-      fts_target = find_fts_target
+      fts_target ||= find_fts_target
       return unless fts_target.persisted?
 
       disk_path = @record.diskfile
