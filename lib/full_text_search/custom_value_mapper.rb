@@ -35,7 +35,7 @@ JOIN projects
     end
 
     def upsert_fts_target(options={})
-      fts_target = find_fts_target
+      fts_target = find_fts_target(options)
 
       unless @record.custom_field.searchable?
         fts_target.destroy! if fts_target.persisted?
@@ -69,7 +69,7 @@ JOIN projects
       # TODO: This may not be updated when issue or project is updated.
       fts_target.last_modified_at = customized.updated_on
       fts_target.registered_at = customized.created_on
-      fts_target.save!
+      persist_fts_target(fts_target, options)
     end
   end
 

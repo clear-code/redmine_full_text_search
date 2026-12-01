@@ -21,7 +21,7 @@ module FullTextSearch
 
     def upsert_fts_target(options={})
       repository = @record.repository
-      fts_target = find_fts_target
+      fts_target = find_fts_target(options)
       if repository.nil?
         fts_target.destroy! if fts_target.persisted?
         return
@@ -36,7 +36,7 @@ module FullTextSearch
       fts_target.content = normalize_text(@record.long_comments&.strip)
       fts_target.last_modified_at = @record.committed_on
       fts_target.registered_at = @record.committed_on
-      fts_target.save!
+      persist_fts_target(fts_target, options)
     end
   end
 

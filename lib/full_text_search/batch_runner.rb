@@ -99,6 +99,38 @@ module FullTextSearch
       bar.finish
     end
 
+    def enqueue_pending_text_extractions(project: nil)
+      options = Options.new(project)
+      yet_id = Tag.text_extraction_yet.id
+      scope =
+        if Redmine::Database.postgresql?
+          Target.where("tag_ids @> ARRAY[?]::integer[]", yet_id)
+        else
+          Target.all.select { |t| (t.tag_ids || []).include?(yet_id) }
+        end
+      if scope.is_a?(ActiveRecord::Relation)
+        scope = scope.where(project_id: options.project.id) if options.project
+        pending_ids = scope.pluck(:id)
+      else
+        pending_ids = scope.filter_map do |t|
+          t.id if options.project.nil? || t.project_id == options.project.id
+        end
+      end
+      bar = create_progress_bar("FullTextSearch::ExtractEnqueue",
+                                total: pending_ids.size)
+      bar.start
+      pending_ids.each_slice(1000) do |ids|
+        jobs = ids.collect do |tid|
+          job = ExtractTextJob.new(tid)
+          job.priority = ExtractTextJob.priority + 5
+          job
+        end
+        ActiveJob.perform_all_later(jobs) if jobs.any?
+        bar.advance(ids.size)
+      end
+      bar.finish
+    end
+
     private
     def synchronize_fts_targets_internal(options)
       all_bar = create_multi_progress_bar("FullTextSearch::Target:All")
@@ -129,21 +161,81 @@ module FullTextSearch
                                   total: outdated_fts_targets.count)
       end
 
+      post_sync_extract_jobs = []
       all_bar.start
+      begin
       resolver.each do |redmine_class, mapper_class|
         new_redmine_records =
           mapper_class.not_mapped_redmine_records(project: options.project)
         bar = bars["#{redmine_class.name}:New"]
         bar.start
-        bar.iterate(new_redmine_records.pluck(:id).each) do |record_id|
-          if options.upsert == :later
-            UpsertTargetJob
-              .set(priority: UpsertTargetJob.priority + 5)
-              .perform_later(mapper_class.name, record_id)
+        all_new_ids = new_redmine_records.pluck(:id)
+        use_bulk_insert =
+          Redmine::Database.postgresql? &&
+          redmine_class != Change &&
+          (options.extract_text != :immediate || !mapper_class.need_text_extraction?)
+        unique_cols =
+          if Redmine::Database.postgresql? && Partition.partitioned?
+            [:source_id, :source_type_id, :registered_at]
           else
-            record = redmine_class.find(record_id)
-            mapper = mapper_class.redmine_mapper(record)
-            mapper.upsert_fts_target(extract_text: options.extract_text)
+            [:source_id, :source_type_id]
+          end
+        all_new_ids.each_slice(500) do |slice_ids|
+          if options.upsert == :later
+            jobs = slice_ids.collect do |record_id|
+              job = UpsertTargetJob.new(mapper_class.name, record_id)
+              job.priority = UpsertTargetJob.priority + 5
+              job
+            end
+            ActiveJob.perform_all_later(jobs) if jobs.any?
+            bar.advance(slice_ids.size)
+          else
+            rel = redmine_class.where(id: slice_ids)
+            pspec = preload_spec_for_batch(redmine_class)
+            rel = rel.preload(*pspec) unless pspec.empty?
+            records = rel.order(:id).to_a
+            upsert_opts = {extract_text: options.extract_text}
+            upsert_opts[:skip_children_sync] = true if redmine_class == Issue
+            begin
+              if use_bulk_insert
+                bulk_rows = []
+                records.each do |record|
+                  mapper = mapper_class.redmine_mapper(record)
+                  mapper.upsert_fts_target(upsert_opts.merge(assume_new: true,
+                                                             bulk_insert_rows: bulk_rows))
+                end
+                if bulk_rows.any?
+                  result = Target.insert_all(bulk_rows,
+                                             unique_by: unique_cols,
+                                             returning: [:id])
+                  if options.extract_text == :later && mapper_class.need_text_extraction?
+                    result.rows.flatten.each do |new_tid|
+                      job = ExtractTextJob.new(new_tid)
+                      job.priority = ExtractTextJob.priority + 5
+                      post_sync_extract_jobs << job
+                    end
+                  end
+                end
+                bar.advance(slice_ids.size)
+              else
+                Target.transaction do
+                  records.each do |record|
+                    mapper = mapper_class.redmine_mapper(record)
+                    mapper.upsert_fts_target(upsert_opts.merge(deferred_extract_jobs: post_sync_extract_jobs))
+                  end
+                end
+                bar.advance(slice_ids.size)
+              end
+            rescue StandardError
+              slice_ids.each do |record_id|
+                record = redmine_class.find_by(id: record_id)
+                if record
+                  mapper = mapper_class.redmine_mapper(record)
+                  mapper.upsert_fts_target(upsert_opts.merge(deferred_extract_jobs: post_sync_extract_jobs))
+                end
+                bar.advance
+              end
+            end
           end
         end
         bar.finish
@@ -170,7 +262,35 @@ module FullTextSearch
         bar.finish
       end
 
-      all_bar.finish
+      ensure
+        all_bar.finish
+        if post_sync_extract_jobs.any?
+          post_sync_extract_jobs.each_slice(1000) do |job_slice|
+            ActiveJob.perform_all_later(job_slice)
+          end
+        end
+      end
+    end
+
+    def preload_spec_for_batch(redmine_class)
+      case redmine_class.name
+      when "Journal"
+        [{journalized: :project}]
+      when "Issue"
+        [:project, :assigned_to]
+      when "WikiPage"
+        [:content, {wiki: :project}]
+      when "CustomValue"
+        [:custom_field, :customized]
+      when "Message"
+        [:board]
+      when "Attachment"
+        [:container]
+      when "Changeset"
+        [:repository, :user]
+      else
+        []
+      end
     end
 
     def synchronize_repositories_internal(options)
