@@ -49,6 +49,27 @@ module FullTextSearch
                    targets.collect {|target| target.attributes.except("id")})
     end
 
+    def test_pgroonga_index_options
+      conn = ActiveRecord::Base.connection
+      original = ENV["FTS_PGROONGA_LEXICON_FLAGS_MAPPING"]
+      begin
+        ENV.delete("FTS_PGROONGA_LEXICON_FLAGS_MAPPING")
+        assert_equal("normalizer = #{conn.quote('NormalizerNFKC121')}",
+                     FullTextSearch::Pgroonga.index_options(conn))
+        mapping = '{"content": ["LARGE"], "title": ["LARGE"]}'
+        ENV["FTS_PGROONGA_LEXICON_FLAGS_MAPPING"] = mapping
+        assert_equal("normalizer = #{conn.quote('NormalizerNFKC121')}, " +
+                     "lexicon_flags_mapping = #{conn.quote(mapping)}",
+                     FullTextSearch::Pgroonga.index_options(conn))
+      ensure
+        if original.nil?
+          ENV.delete("FTS_PGROONGA_LEXICON_FLAGS_MAPPING")
+        else
+          ENV["FTS_PGROONGA_LEXICON_FLAGS_MAPPING"] = original
+        end
+      end
+    end
+
     def test_update_issue
       file = uploaded_test_file("testfile.txt", "text/plain")
       content = "this is a text file for upload tests\nwith multiple lines\n"

@@ -79,7 +79,7 @@ SHOW VARIABLES LIKE 'mroonga_version';
                  :content,
                  :tag_ids],
                 using: "PGroonga",
-                with: "normalizer = 'NormalizerNFKC121'",
+                with: FullTextSearch::Pgroonga.index_options(connection),
                 name: "fts_targets_index_pgroonga"
       end
     end

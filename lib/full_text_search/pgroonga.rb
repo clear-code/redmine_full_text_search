@@ -2,6 +2,15 @@ module FullTextSearch
   module Pgroonga
     extend ActiveSupport::Concern
 
+    def self.index_options(connection, normalizer: "NormalizerNFKC121")
+      options = ["normalizer = #{connection.quote(normalizer)}"]
+      lexicon_flags_mapping = ENV["FTS_PGROONGA_LEXICON_FLAGS_MAPPING"].presence
+      if lexicon_flags_mapping
+        options << "lexicon_flags_mapping = #{connection.quote(lexicon_flags_mapping)}"
+      end
+      options.join(", ")
+    end
+
     module ClassMethods
       def select(command, semantic: false)
         sql = build_sql(command, semantic: semantic)

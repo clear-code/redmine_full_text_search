@@ -144,7 +144,7 @@ CREATE INDEX fts_targets_index_pgroonga
     content,
     tag_ids
   )
-  WITH (normalizer='NormalizerNFKC121');
+  WITH (#{FullTextSearch::Pgroonga.index_options(connection)});
     SQL
   end
 end
