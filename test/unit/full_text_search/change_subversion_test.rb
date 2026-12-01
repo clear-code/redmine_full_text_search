@@ -71,6 +71,24 @@ module FullTextSearch
                    ])
     end
 
+    def test_synchronize_repositories_keeps_targets_on_scm_list_failure
+      Dir.mktmpdir do |dir|
+        repository_url = create_test_repository(dir)
+        repository = Repository::Subversion.create(project: @project,
+                                                   url: repository_url)
+        repository.fetch_changesets
+        before_count = Target.where(source_type_id: Type.change.id,
+                                    container_id: repository.id).count
+        assert_operator(before_count, :>, 0)
+
+        FileUtils.rm_rf(File.join(dir, "repository"))
+        runner = BatchRunner.new
+        assert_no_difference("Target.count") do
+          runner.synchronize_repositories(project: @project)
+        end
+      end
+    end
+
     def test_fetch_changesets_sub_path
       url = "#{self.class.subversion_repository_url}/subversion_test"
       repository = Repository::Subversion.create(:project => @project,

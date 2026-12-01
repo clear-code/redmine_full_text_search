@@ -329,6 +329,14 @@ module FullTextSearch
     end
 
     def process_orphan_change_targets?(repository)
+      if !repository.project.archived? &&
+         repository.scm.respond_to?(:all_file_entries_failed?) &&
+         repository.scm.all_file_entries_failed?
+        Rails.logger.warn("[full-text-search][repository:synchronize] " +
+                          "Skipping orphan target deletion because listing files failed: " +
+                          "repository_id=#{repository.id}")
+        return false
+      end
       return true unless repository.supports_revision_graph?
       return true if Target.multiple_column_unique_key_update_is_supported?
       false

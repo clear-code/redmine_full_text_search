@@ -10,7 +10,12 @@ module Redmine
   module Scm
     module Adapters
       class GitAdapter
+        def all_file_entries_failed?
+          !!@all_file_entries_failed
+        end
+
         def all_file_entries(identifier=nil)
+          @all_file_entries_failed = false
           entries = Entries.new
           identifier ||= "HEAD"
           cmd_args = [
@@ -41,10 +46,15 @@ module Redmine
               end
             end
           end
+          if $? && $?.exitstatus != 0
+            @all_file_entries_failed = true
+            return []
+          end
           entries.sort_by do |entry|
             entry.path
           end
-        rescue ScmCommandAborted
+        rescue ScmCommandAborted, CommandFailed
+          @all_file_entries_failed = true
           []
         end
       end
@@ -103,7 +113,12 @@ module Redmine
           end
         end
 
+        def all_file_entries_failed?
+          !!@all_file_entries_failed
+        end
+
         def all_file_entries(identifier=nil)
+          @all_file_entries_failed = false
           prefix = url.gsub(root_url, "")
           prefix = "/#{prefix}" unless prefix.start_with?("/")
           if identifier and identifier.to_i > 0
@@ -117,21 +132,29 @@ module Redmine
           cmd << "--revision #{identifier} "
           cmd << root
           cmd << credentials_string
+          parse_failed = false
           shellout(cmd) do |io|
             listener = ListListener.new(prefix, entries)
             begin
               parser = ChupaText::SAXParser.new(io, listener)
               parser.parse
             rescue ChupaText::SAXParser::ParseError => e
+              parse_failed = true
               logger.error("Error parsing svn output: #{e.message}")
               logger.error(e.backtrace.join("\n"))
             end
           end
-          return [] if $? && $?.exitstatus != 0
+          if parse_failed || ($? && $?.exitstatus != 0)
+            @all_file_entries_failed = true
+            return []
+          end
           logger.debug("Found #{entries.size} entries in the repository for #{root}") if logger && logger.debug?
           entries.sort_by do |entry|
             entry.path
           end
+        rescue ScmCommandAborted, CommandFailed
+          @all_file_entries_failed = true
+          []
         end
       end
     end
