@@ -44,12 +44,17 @@ module FullTextSearch
 
     @@cache_mutex = Mutex.new
     @@cached_entries = {}
+    MAX_CACHED_ENTRIES = 20_000
     def fetch_entries(path)
       trace("Fetched entries") do
         cache_key = [@repository.id, path, @identifier]
         @@cache_mutex.synchronize do
-          @@cached_entries[cache_key] ||=
-            @repository.scm.entries(path, @identifier)
+          return @@cached_entries[cache_key] if @@cached_entries.key?(cache_key)
+        end
+        entries = @repository.scm.entries(path, @identifier)
+        @@cache_mutex.synchronize do
+          @@cached_entries.clear if @@cached_entries.size >= MAX_CACHED_ENTRIES
+          @@cached_entries[cache_key] = entries
         end
       end
     end
