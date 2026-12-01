@@ -174,17 +174,211 @@ module FullTextSearch
     end
 
     def synchronize_repositories_internal(options)
-      if options.project
-        projects = [options.project]
-      else
-        projects = Project.all
+      projects =
+        if options.project
+          [options.project]
+        else
+          Project.preload(:repositories).to_a
+        end
+      repositories = projects.flat_map { |p| p.repositories.to_a }
+      return if repositories.empty?
+
+      n_workers = [[ENV.fetch("FTS_REPO_PARALLEL", "1").to_i, 1].max, 20].min
+      n_workers = [n_workers, repositories.size].min
+      if options.upsert == :later || !Redmine::Database.postgresql? || n_workers <= 1
+        repositories.each do |repository|
+          if options.upsert != :later && Redmine::Database.postgresql? &&
+             repository.scm.respond_to?(:each_head_file_slice)
+            synchronize_repository_head_streaming(repository, options)
+          else
+            synchronize_repository_internal(repository, options)
+          end
+        end
+        return
       end
 
-      projects.each do |project|
-        project.repositories.each do |repository|
-          synchronize_repository_internal(repository, options)
+      cs_counts = Changeset.where(repository_id: repositories.map(&:id)).group(:repository_id).count
+      sorted_repo_ids = repositories.sort_by { |r| -(cs_counts[r.id] || 0) }.map(&:id)
+      db_cfg = ActiveRecord::Base.connection_db_config
+      ActiveRecord::Base.connection_handler.clear_all_connections!(:all)
+      work_rd, work_wr = IO.pipe
+      sorted_repo_ids.each { |rid| work_wr.write(format("%11d\n", rid)) }
+      work_wr.close
+      pids = Array.new(n_workers) do
+        Process.fork do
+          ActiveRecord::Base.establish_connection(db_cfg)
+          while (buf = work_rd.read(12)) && buf.bytesize == 12
+            repo = Repository.includes(:project).find(buf.strip.to_i)
+            synchronize_repository_head_streaming(repo, options)
+          end
+          exit!(0)
         end
       end
+      work_rd.close
+      pids.each { |pid| Process.waitpid2(pid) }
+      ActiveRecord::Base.establish_connection(db_cfg)
+    end
+
+    def synchronize_repository_head_streaming(repository, options)
+      unless repository.is_a?(Repository::Subversion)
+        return synchronize_repository_internal(repository, options)
+      end
+      change_type_id = Type.change.id
+      repo_type_id = Type.repository.id
+      yet_id = Tag.text_extraction_yet.id
+      existing_by_source = {}
+      Target.where(source_type_id: change_type_id,
+                   container_type_id: repo_type_id,
+                   container_id: repository.id)
+            .pluck(:id, :source_id, :title).each do |tid, sid, title|
+        existing_by_source[sid] = [tid, title]
+      end
+
+      ops_by_dir = Hash.new { |h, k| h[k] = [] }
+      max_op_rev = 0
+      Change.joins(:changeset)
+            .where(changesets: {repository_id: repository.id},
+                   action: ["A", "R"])
+            .where.not(from_path: nil)
+            .order("changesets.id DESC, changes.id DESC")
+            .pluck("changesets.revision", "changes.path", "changes.from_path",
+                   "changes.from_revision", "changesets.committed_on", "changes.id")
+            .each do |rev_s, p, fp, frev_s, con, cid|
+        ri = rev_s.to_i
+        next if ri <= 0
+        max_op_rev = ri if ri > max_op_rev
+        p_clean = p.to_s.sub(%r{/+\z}, "")
+        fp_clean = fp.to_s.sub(%r{/+\z}, "")
+        next if p_clean.empty? || fp_clean.empty?
+        ops_by_dir[p_clean] << [ri, rev_s.to_s, p_clean, fp_clean, frev_s.to_i, con, cid]
+      end
+
+      new_rows = []
+      title_updates = []
+      repository.scm.each_head_file_slice(nil, batch_size: 2000) do |batch_pairs|
+        revs = batch_pairs.map(&:last).uniq
+        paths = batch_pairs.map(&:first).uniq
+        direct_map = {}
+        Change.joins(:changeset)
+              .where(changesets: {repository_id: repository.id, revision: revs},
+                     path: paths)
+              .pluck("changesets.revision", "changes.path", "changes.id", "changesets.committed_on")
+              .each do |rev_s, cpath, cid, con|
+          prev = direct_map[[rev_s.to_s, cpath]]
+          direct_map[[rev_s.to_s, cpath]] = [cid, con] if prev.nil? || cid > prev[0]
+        end
+
+        unresolved = []
+        resolved_items = []
+        batch_pairs.each do |head_path, last_rev_s|
+          if (hit = direct_map[[last_rev_s, head_path]])
+            resolved_items << [head_path, last_rev_s, hit[0], hit[1]]
+          elsif (tr = trace_ops_by_ancestor(head_path, last_rev_s.to_i, ops_by_dir, max_op_rev))
+            unresolved << [head_path, last_rev_s, tr[0], tr[2], tr[3]]
+          end
+        end
+
+        if unresolved.any?
+          orig_paths = unresolved.map { |u| u[2] }.uniq
+          orig_revs = unresolved.map { |u| u[1] }.uniq
+          orig_map = {}
+          Change.joins(:changeset)
+                .where(changesets: {repository_id: repository.id, revision: orig_revs},
+                       path: orig_paths)
+                .pluck("changesets.revision", "changes.path", "changes.id")
+                .each { |rs, cp, cid| orig_map[[rs.to_s, cp]] = cid }
+          unresolved.each do |head_path, last_rev_s, orig_path, move_rev_s, move_con|
+            if (cid = orig_map[[last_rev_s, orig_path]])
+              resolved_items << [head_path, move_rev_s, cid, move_con]
+            end
+          end
+        end
+
+        resolved_items.each do |head_path, title_rev_s, cid, con|
+          desired_title = "#{head_path}@#{title_rev_s}"
+          if (ex = existing_by_source.delete(cid))
+            title_updates << [ex[0], desired_title, con] if ex[1] != desired_title
+          else
+            ext = File.extname(head_path).delete_prefix(".")
+            t_ids = ext.empty? ? [] : [Tag.extension(ext).id]
+            t_ids << yet_id if options.extract_text != :never
+            new_rows << {
+              "source_id" => cid,
+              "source_type_id" => change_type_id,
+              "project_id" => repository.project_id,
+              "container_id" => repository.id,
+              "container_type_id" => repo_type_id,
+              "custom_field_id" => nil,
+              "is_private" => false,
+              "is_container_private" => false,
+              "title" => desired_title,
+              "content" => "",
+              "last_modified_at" => con,
+              "registered_at" => con,
+              "tag_ids" => t_ids,
+            }
+          end
+        end
+      end
+
+      if process_orphan_change_targets?(repository)
+        existing_by_source.values.map(&:first).each_slice(500) do |tids|
+          Target.where(id: tids).delete_all
+        end
+      end
+      title_updates.each do |ex_id, d_title, con|
+        Target.where(id: ex_id).update_all(title: d_title, last_modified_at: con)
+      end
+      unique_cols = Partition.partitioned? ? [:source_id, :source_type_id, :registered_at] : [:source_id, :source_type_id]
+      new_rows.each_slice(500) do |r_slice|
+        res = Target.insert_all(r_slice, unique_by: unique_cols, returning: [:id])
+        if options.extract_text == :later
+          jobs = res.rows.flatten.collect do |tid|
+            j = ExtractTextJob.new(tid)
+            j.priority = ExtractTextJob.priority + 5
+            j
+          end
+          ActiveJob.perform_all_later(jobs) if jobs.any?
+        elsif options.extract_text == :immediate
+          r_slice.each do |row|
+            chg = Change.find_by(id: row["source_id"])
+            ChangeMapper.redmine_mapper(chg).extract_text if chg
+          end
+        end
+      end
+    end
+
+    def trace_ops_by_ancestor(start_path, lrev_i, ops_by_dir, max_op_rev)
+      return nil if ops_by_dir.empty? || lrev_i >= max_op_rev
+      cur = start_path
+      upper = Float::INFINITY
+      first_rev_i = nil
+      first_rev_s = nil
+      first_con = nil
+      16.times do
+        best_op = nil
+        pos = cur.index("/", 1)
+        while pos
+          anc = cur.slice(0, pos)
+          if (list = ops_by_dir[anc])
+            op = list.find { |x| x[0] <= upper && x[0] > lrev_i }
+            if op && (best_op.nil? || op[0] > best_op[0] || (op[0] == best_op[0] && op[6] > best_op[6]))
+              best_op = op
+            end
+          end
+          pos = cur.index("/", pos + 1)
+        end
+        break unless best_op
+        first_rev_i ||= best_op[0]
+        first_rev_s ||= best_op[1]
+        first_con ||= best_op[5]
+        p = best_op[2]
+        fp = best_op[3]
+        cur = (cur == p) ? fp : (fp + cur[p.length..])
+        upper = best_op[4] > 0 ? best_op[4] : (best_op[0] - 1)
+        break if upper <= lrev_i
+      end
+      first_rev_s ? [cur, first_rev_i, first_rev_s, first_con] : nil
     end
 
     def synchronize_repository_internal(repository, options)

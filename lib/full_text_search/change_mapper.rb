@@ -141,10 +141,6 @@ JOIN repositories
       changeset = @record.changeset
       repository = changeset.repository
       return if repository.nil?
-      entry = RepositoryEntry.new(repository,
-                                  @record.path,
-                                  changeset.identifier)
-      return unless entry.file?
 
       fts_target = find_fts_target
       return unless fts_target.persisted?
@@ -156,7 +152,7 @@ JOIN repositories
         # ["content-type", content_type],
       ]
       content = run_text_extractor(fts_target, metadata) do |extractor|
-        entry.cat do |input|
+        repository.scm.cat_io(@record.path, changeset.identifier) do |input|
           extractor.extract(Pathname(@record.path),
                             input,
                             content_type)

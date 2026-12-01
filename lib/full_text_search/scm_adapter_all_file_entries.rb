@@ -47,9 +47,83 @@ module Redmine
         rescue ScmCommandAborted
           []
         end
+
+        def each_head_file_slice(identifier = nil, batch_size: 2000)
+          entries = all_file_entries(identifier)
+          entries.each_slice(batch_size) do |slice|
+            yield slice.filter_map { |e|
+              rev = e.lastrev&.identifier.to_s
+              rev.empty? ? nil : [e.path, rev]
+            }
+          end
+        end
       end
 
       class SubversionAdapter
+        class FastFileListListener < ChupaText::SAXListener
+          def initialize(path_prefix, batch_size, &on_slice)
+            @path_prefix = path_prefix
+            @batch_size = batch_size
+            @on_slice = on_slice
+            @batch = []
+            @is_file = false
+            @cur_path = nil
+            @cur_rev = nil
+            @text_buffer = nil
+          end
+
+          def start_element(uri, local_name, qname, attributes)
+            case local_name
+            when "entry"
+              @is_file = (attributes["kind"] == "file")
+              @cur_path = nil
+              @cur_rev = nil
+              @text_buffer = nil
+            when "name"
+              @text_buffer = +"" if @is_file
+            when "commit"
+              @cur_rev = attributes["revision"] if @is_file
+              @text_buffer = nil
+            else
+              @text_buffer = nil
+            end
+          end
+
+          def end_element(uri, local_name, qname)
+            case local_name
+            when "name"
+              if @is_file && @text_buffer && !@text_buffer.empty?
+                @cur_path = "#{@path_prefix}#{@text_buffer}"
+              end
+              @text_buffer = nil
+            when "entry"
+              if @is_file && @cur_path && @cur_rev && !@cur_rev.empty?
+                @batch << [@cur_path, @cur_rev]
+                if @batch.size >= @batch_size
+                  @on_slice.call(@batch)
+                  @batch = []
+                end
+              end
+              @is_file = false
+              @cur_path = nil
+              @cur_rev = nil
+            else
+              @text_buffer = nil
+            end
+          end
+
+          def characters(text)
+            @text_buffer << text if @text_buffer
+          end
+
+          def flush
+            if @batch.any?
+              @on_slice.call(@batch)
+              @batch = []
+            end
+          end
+        end
+
         class ListListener < ChupaText::SAXListener
           def initialize(path_prefix, entries)
             @path_prefix = path_prefix
@@ -131,6 +205,25 @@ module Redmine
           logger.debug("Found #{entries.size} entries in the repository for #{root}") if logger && logger.debug?
           entries.sort_by do |entry|
             entry.path
+          end
+        end
+
+        def each_head_file_slice(identifier = nil, batch_size: 2000, &block)
+          require "uri"
+          parser = URI::RFC2396_PARSER
+          unenc_url = parser.unescape(url.to_s)
+          unenc_root = parser.unescape(root_url.to_s).sub(%r{/+\z}, "")
+          prefix = unenc_root.empty? ? unenc_url : unenc_url.sub(/\A#{Regexp.escape(unenc_root)}/i, "")
+          prefix = "/#{prefix}" unless prefix.start_with?("/")
+          prefix = "#{prefix}/" unless prefix.end_with?("/")
+          identifier = (identifier && identifier.to_i > 0) ? identifier.to_i : "HEAD"
+          root = target("")
+          cmd = "#{self.class.sq_bin} list --recursive --xml --revision #{identifier} #{root}#{credentials_string}"
+          listener = FastFileListListener.new(prefix, batch_size, &block)
+          shellout(cmd) do |io|
+            sax = ChupaText::SAXParser.new(io, listener)
+            sax.parse
+            listener.flush
           end
         end
       end
