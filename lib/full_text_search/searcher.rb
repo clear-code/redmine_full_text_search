@@ -317,6 +317,24 @@ module FullTextSearch
         conditions << sub_conditions.join(" ")
       end
 
+      # Attachments of projects and versions require the `view_files` permission.
+      invisible_files_project_ids =
+        project_ids - @request.viewable_project_ids("files")
+      if invisible_files_project_ids.present?
+        container_type_conditions = [
+          Type.project.id,
+          Type.version.id,
+        ].collect do |type_id|
+          "container_type_id == #{type_id}"
+        end
+        conditions << "&!"
+        conditions <<
+          "(in_values(project_id, " +
+          "#{invisible_files_project_ids.join(', ')}) && " +
+          "source_type_id == #{Type.attachment.id} && " +
+          "(#{container_type_conditions.join(' || ')}))"
+      end
+
       conditions.join(" ")
     end
 
