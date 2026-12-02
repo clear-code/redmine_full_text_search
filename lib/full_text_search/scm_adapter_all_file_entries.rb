@@ -106,6 +106,7 @@ module Redmine
         def all_file_entries(identifier=nil)
           prefix = url.gsub(root_url, "")
           prefix = "/#{prefix}" unless prefix.start_with?("/")
+          prefix = "#{prefix}/" unless prefix.end_with?("/")
           if identifier and identifier.to_i > 0
             identifier = identifier.to_i
           else
