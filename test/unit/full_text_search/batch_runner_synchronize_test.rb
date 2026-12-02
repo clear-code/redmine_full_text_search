@@ -349,4 +349,50 @@ module FullTextSearch
                    Target.pluck(:project_id) - not_archived_projects.pluck(:id))
     end
   end
+
+  class BatchRunnerExtractTextPriorityTest < ActiveSupport::TestCase
+    include ActiveJob::TestHelper
+
+    fixtures :attachments
+    fixtures :documents
+    fixtures :enabled_modules
+    fixtures :enumerations
+    fixtures :issue_statuses
+    fixtures :issues
+    fixtures :projects
+    fixtures :projects_trackers
+    fixtures :roles
+    fixtures :trackers
+    fixtures :users
+
+    def queue_adapter_for_test
+      ActiveJob::QueueAdapters::TestAdapter.new
+    end
+
+    def test_synchronize_priority
+      Target.destroy_all
+      runner = BatchRunner.new
+      expected_priority =
+        ExtractTextJob.priority + BatchRunner::SYNCHRONIZE_PRIORITY_OFFSET
+      assert_enqueued_with(job: ExtractTextJob,
+                           priority: expected_priority) do
+        runner.synchronize(project: Project.find(1),
+                           extract_text: :later)
+      end
+    end
+
+    def test_reload_priority
+      Target.destroy_all
+      runner = BatchRunner.new
+      runner.synchronize(project: Project.find(1))
+      expected_priority =
+        ExtractTextJob.priority + BatchRunner::RELOAD_PRIORITY_OFFSET
+      assert_enqueued_with(job: ExtractTextJob,
+                           priority: expected_priority) do
+        runner.reload_fts_targets(project: Project.find(1),
+                                  type: Attachment,
+                                  extract_text: :later)
+      end
+    end
+  end
 end
