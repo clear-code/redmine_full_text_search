@@ -27,6 +27,7 @@ module FullTextSearch
     fixtures :repositories
     fixtures :trackers
     fixtures :users
+    fixtures :versions
     fixtures :wiki_contents
     fixtures :wiki_pages
     fixtures :wikis
@@ -396,7 +397,11 @@ module FullTextSearch
             end
           end
           all += n_issues
-          n_news = project.news.count
+          n_news = 0
+          project.news.each do |news|
+            n_news += 1
+            n_news += news.attachments.count
+          end
           all += n_news
           n_documents = 0
           project.documents.each do |document|
@@ -421,6 +426,9 @@ module FullTextSearch
           n_changes = 0
           all += n_changes
           n_attachments_of_scoped_project = project.attachments.count
+          project.versions.each do |version|
+            n_attachments_of_scoped_project += version.attachments.count
+          end
           all += n_attachments_of_scoped_project
           assert_equal([
                          [

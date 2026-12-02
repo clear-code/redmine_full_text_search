@@ -26,6 +26,7 @@ module FullTextSearch
     fixtures :roles
     fixtures :trackers
     fixtures :users
+    fixtures :versions
     fixtures :wiki_pages
     fixtures :wikis
 
@@ -191,8 +192,46 @@ module FullTextSearch
       assert_equal(expected_targets.sort_by(&:id),
                    Target.
                      where(source_type_id: attachment_type_id,
-                                container_type_id: document_type_id).
+                           container_type_id: document_type_id).
                      order(:id))
+    end
+
+    def test_attachment_news
+      # There are no attachments of news in fixtures.
+      attachment = Attachment.generate!(container: News.first)
+      attachment_type_id = FullTextSearch::Type[Attachment].id
+      news_type_id = FullTextSearch::Type[News].id
+      Target.where(source_type_id: attachment_type_id,
+                   source_id: attachment.id).destroy_all
+
+      runner = BatchRunner.new
+      runner.synchronize
+      expected_targets = [
+        Target.find_by(source_type_id: attachment_type_id,
+                       source_id: attachment.id),
+      ]
+      assert_equal(expected_targets.sort_by(&:id),
+                   Target
+                     .where(source_type_id: attachment_type_id,
+                            container_type_id: news_type_id)
+                     .order(:id))
+    end
+
+    def test_attachment_version
+      attachments = Attachment.where(container_type: "Version")
+      runner = BatchRunner.new
+      runner.synchronize
+      attachment_type_id = FullTextSearch::Type[Attachment].id
+      version_type_id = FullTextSearch::Type[Version].id
+      expected_targets = attachments.collect do |attachment|
+        Target.find_by(source_type_id: attachment_type_id,
+                       source_id: attachment.id)
+      end
+      assert_equal(expected_targets.sort_by(&:id),
+                   Target
+                     .where(source_type_id: attachment_type_id,
+                            container_type_id: version_type_id)
+                     .order(:id))
     end
 
     def test_archived_attachment_document
@@ -228,6 +267,27 @@ module FullTextSearch
     def test_archived_attachment_message
       attachment = Attachment.where(container_type: "Message").first
       attachment.container.board.project.archive
+      runner = BatchRunner.new
+      runner.synchronize
+      not_archived_projects = Project.where.not(status: Project::STATUS_ARCHIVED)
+      assert_equal([],
+                   Target.pluck(:project_id) - not_archived_projects.pluck(:id))
+    end
+
+    def test_archived_attachment_news
+      # There are no attachments of news in fixtures.
+      attachment = Attachment.generate!(container: News.first)
+      attachment.container.project.archive
+      runner = BatchRunner.new
+      runner.synchronize
+      not_archived_projects = Project.where.not(status: Project::STATUS_ARCHIVED)
+      assert_equal([],
+                   Target.pluck(:project_id) - not_archived_projects.pluck(:id))
+    end
+
+    def test_archived_attachment_version
+      attachment = Attachment.where(container_type: "Version").first
+      attachment.container.project.archive
       runner = BatchRunner.new
       runner.synchronize
       not_archived_projects = Project.where.not(status: Project::STATUS_ARCHIVED)
