@@ -75,6 +75,20 @@ module FullTextSearch
       end
     end
 
+    def test_subversion_repository_sub_path
+      project = Project.find(3)
+      url = "#{self.class.subversion_repository_url}/subversion_test"
+      repository = Repository::Subversion.create(:project => project,
+                                                 :url => url)
+      repository.fetch_changesets
+      repository_info = RepositoryInfo.new(repository)
+      Target.changes.destroy_all
+      runner = BatchRunner.new
+      assert_difference("Target.count", repository_info.files.size) do
+        runner.synchronize_repositories(project: project)
+      end
+    end
+
     def test_subversion_repository_moved_directory
       project = Project.find(3)
       Dir.mktmpdir do |dir|
