@@ -298,6 +298,7 @@ module FullTextSearch
             "changes" => "1",
             "changesets" => "1",
             "documents" => "1",
+            "files" => "1",
             "issues" => "1",
             "limit" => "10",
             "messages" => "1",
@@ -425,11 +426,11 @@ module FullTextSearch
           all += n_messages
           n_changes = 0
           all += n_changes
-          n_attachments_of_scoped_project = project.attachments.count
+          n_files = project.attachments.count
           project.versions.each do |version|
-            n_attachments_of_scoped_project += version.attachments.count
+            n_files += version.attachments.count
           end
-          all += n_attachments_of_scoped_project
+          all += n_files
           assert_equal([
                          [
                            "All (#{all})",
@@ -437,6 +438,7 @@ module FullTextSearch
                            common_search_options.merge("changes" => "1",
                                                        "changesets" => "1",
                                                        "documents" => "1",
+                                                       "files" => "1",
                                                        "issues" => "1",
                                                        "messages" => "1",
                                                        "news" => "1",
@@ -476,6 +478,11 @@ module FullTextSearch
                            "Changes (#{n_changes})",
                            expected_search_path,
                            common_search_options.merge("changes" => "1"),
+                         ],
+                         [
+                           "Files (#{n_files})",
+                           expected_search_path,
+                           common_search_options.merge("files" => "1"),
                          ],
                        ],
                        items)
@@ -1006,31 +1013,6 @@ Reply to the <span class="keyword">first</span> <span class="keyword">post</span
         end
       end
 
-      def test_attachment_by_normal_user
-        @user = User.find(4)
-        @request.session[:user_id] = @user.id
-        search("unknown")
-        items = [
-          Attachment.find(22),
-        ]
-        assert_select("#search-results") do
-          assert_equal(format_items(items),
-                       css_select("dt a").collect {|a| [a.text, a["href"]]})
-        end
-      end
-
-      def test_attachment_of_scoped_project
-        attachment = Attachment.find(22)
-        search("unknown", project_id: attachment.container.id)
-        items = [
-          attachment,
-        ]
-        assert_select("#search-results") do
-          assert_equal(format_items(items),
-                       css_select("dt a").collect {|a| [a.text, a["href"]]})
-        end
-      end
-
       def test_api
         search("project6 OR eCookbook",
                api: true)
@@ -1145,6 +1127,63 @@ Wiki: <span class="keyword">CookBook</span>_documentation
           ],
         ]
         search("cookbook gzipped", api: true)
+        assert_equal(format_api_results(items),
+                     JSON.parse(response.body))
+      end
+    end
+
+    class FileTest < self
+      def search(query, project_id: nil, api: false)
+        get :index,
+            params: {
+              "id" => project_id,
+              "files" => "1",
+              "q" => query,
+            },
+            api: api
+      end
+
+      def test_search
+        @user = User.find(4)
+        @request.session[:user_id] = @user.id
+        search("unknown")
+        items = [
+          Attachment.find(22),
+        ]
+        assert_select("#search-results") do
+          assert_equal(format_items(items),
+                       css_select("dt a").collect {|a| [a.text, a["href"]]})
+        end
+      end
+
+      def test_scoped
+        attachment = Attachment.find(22)
+        search("unknown", project_id: attachment.container.id)
+        items = [
+          attachment,
+        ]
+        assert_select("#search-results") do
+          assert_equal(format_items(items),
+                       css_select("dt a").collect {|a| [a.text, a["href"]]})
+        end
+      end
+
+      def test_api
+        search("unknown", api: true)
+        items = [
+          [
+            Attachment.find(22),
+            {
+              title: <<-TITLE.chomp,
+redmine_logo.ai.<span class="keyword">unknown</span>
+              TITLE
+              description: <<-DESCRIPTION.chomp,
+<span class="keyword">unknown</span> type
+              DESCRIPTION
+              rank: adjust_slice_score(102),
+            },
+          ],
+        ]
         assert_equal(format_api_results(items),
                      JSON.parse(response.body))
       end
