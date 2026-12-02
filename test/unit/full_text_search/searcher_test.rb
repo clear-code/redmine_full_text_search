@@ -27,6 +27,7 @@ module FullTextSearch
     fixtures :trackers
     fixtures :users
     fixtures :groups_users
+    fixtures :versions
     fixtures :wiki_pages
     fixtures :wikis
 
@@ -199,6 +200,68 @@ module FullTextSearch
       searched_issues = targets.collect(&:source_record)
       ordered_issues = [issue_with_low_score, issue_with_middle_score, issue_with_high_score]
       assert_equal(ordered_issues, searched_issues)
+    end
+
+    def test_project_attachment_visible
+      attachment = Attachment.generate!(container: @project)
+      parameters = {
+        q: attachment.filename,
+        attachments: "1",
+        limit: "-1",
+      }
+      attachment_records = search(parameters).records.find_all do |record|
+        record.source_type_id == Type.attachment.id
+      end
+      assert_include(attachment.id,
+                     attachment_records.collect(&:source_id))
+    end
+
+    def test_project_attachment_invisible_without_view_files
+      attachment = Attachment.generate!(container: @project)
+      Role.find_each do |role|
+        role.remove_permission!(:view_files)
+      end
+      parameters = {
+        q: attachment.filename,
+        attachments: "1",
+        limit: "-1",
+      }
+      attachment_records = search(parameters).records.find_all do |record|
+        record.source_type_id == Type.attachment.id
+      end
+      assert_not_include(attachment.id,
+                         attachment_records.collect(&:source_id))
+    end
+
+    def test_version_attachment_visible
+      attachment = Attachment.generate!(container: @project.versions.first)
+      parameters = {
+        q: attachment.filename,
+        attachments: "1",
+        limit: "-1",
+      }
+      attachment_records = search(parameters).records.find_all do |record|
+        record.source_type_id == Type.attachment.id
+      end
+      assert_include(attachment.id,
+                     attachment_records.collect(&:source_id))
+    end
+
+    def test_version_attachment_invisible_without_view_files
+      attachment = Attachment.generate!(container: @project.versions.first)
+      Role.find_each do |role|
+        role.remove_permission!(:view_files)
+      end
+      parameters = {
+        q: attachment.filename,
+        attachments: "1",
+        limit: "-1",
+      }
+      attachment_records = search(parameters).records.find_all do |record|
+        record.source_type_id == Type.attachment.id
+      end
+      assert_not_include(attachment.id,
+                         attachment_records.collect(&:source_id))
     end
 
     def test_private_issue_invisible
