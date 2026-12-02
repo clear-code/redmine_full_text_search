@@ -42,13 +42,6 @@ module FullTextSearch
     fixtures :wikis
 
     setup do
-      if Object.const_defined?(:Webdrivers)
-        if Gem::Version.new(Webdrivers::VERSION) < Gem::Version.new("5.3.0")
-          skip("Webdrivers < 5.3.0 doesn't work. " +
-               "See also: https://github.com/titusfortner/webdrivers/pull/251")
-        end
-      end
-
       Target.destroy_all
       batch_runner = BatchRunner.new(show_progress: false)
       batch_runner.synchronize
