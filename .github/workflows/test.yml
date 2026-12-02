@@ -54,11 +54,11 @@ jobs:
           - redmine-version: "master"
             ruby-version: "3.4"
             rdbms: "PostgreSQL"
-          - redmine-version: "redmica-4.1"
-            ruby-version: "3.4"
+          - redmine-version: "redmica-4.2"
+            ruby-version: "4.0"
             rdbms: "MySQL"
-          - redmine-version: "redmica-4.1"
-            ruby-version: "3.4"
+          - redmine-version: "redmica-4.2"
+            ruby-version: "4.0"
             rdbms: "PostgreSQL"
     steps:
       - uses: actions/checkout@v7
