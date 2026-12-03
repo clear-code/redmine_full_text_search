@@ -49,6 +49,29 @@ module FullTextSearch
                    targets.collect {|target| target.attributes.except("id")})
     end
 
+    def test_extract_text_job_reuses_loaded_target
+      file = uploaded_test_file("testfile.txt", "text/plain")
+      attachment = Attachment.generate!(file: file)
+      target = Target.find_by!(source_id: attachment.id,
+                               source_type_id: Type.attachment.id)
+      target.update_columns(content: "")
+
+      source_lookup_sqls = []
+      callback = lambda do |_name, _start, _finish, _id, payload|
+        sql = payload[:sql].to_s
+        if sql.match?(/\ASELECT .*fts_targets.*source_id/i)
+          source_lookup_sqls << sql
+        end
+      end
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        ExtractTextJob.perform_now(target.id)
+      end
+
+      assert_equal([], source_lookup_sqls)
+      assert_includes(target.reload.content,
+                      "this is a text file for upload tests")
+    end
+
     def test_update_issue
       file = uploaded_test_file("testfile.txt", "text/plain")
       content = "this is a text file for upload tests\nwith multiple lines\n"

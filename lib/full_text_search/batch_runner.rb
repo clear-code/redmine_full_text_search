@@ -97,7 +97,7 @@ module FullTextSearch
       bar = create_progress_bar("Extract",
                                 total: attachments.count)
       attachments.find_each do |record|
-        record.mapper.redmine_mapper.extract_text
+        record.mapper.redmine_mapper.extract_text(fts_target: record)
         bar.advance
       end
       bar.finish

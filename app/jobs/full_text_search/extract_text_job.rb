@@ -8,7 +8,7 @@ module FullTextSearch
     def perform(id)
       target = Target.find(id)
       mapper = target.mapper.redmine_mapper
-      mapper.extract_text
+      mapper.extract_text(fts_target: target)
     end
   end
 end

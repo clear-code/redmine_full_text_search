@@ -137,7 +137,7 @@ JOIN repositories
       end
     end
 
-    def extract_text
+    def extract_text(fts_target: nil)
       changeset = @record.changeset
       repository = changeset.repository
       return if repository.nil?
@@ -146,7 +146,7 @@ JOIN repositories
                                   changeset.identifier)
       return unless entry.file?
 
-      fts_target = find_fts_target
+      fts_target ||= find_fts_target
       return unless fts_target.persisted?
 
       # TODO: Check property for content type
