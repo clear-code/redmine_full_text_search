@@ -54,13 +54,13 @@ module Redmine
           def initialize(path_prefix, entries)
             @path_prefix = path_prefix
             @entries = entries
-            @tag_names = []
+            @text = +""
             @entry_attributes = nil
             @revision_attributes = nil
           end
 
           def start_element(uri, local_name, qname, attributes)
-            @tag_names.push(local_name)
+            @text = +""
             case local_name
             when "entry"
               @entry_attributes = {
@@ -75,6 +75,16 @@ module Redmine
 
           def end_element(uri, local_name, qname)
             case local_name
+            when "name"
+              path = "#{@path_prefix}#{@text}"
+              @entry_attributes[:name] = CGI.unescape(path)
+              @entry_attributes[:path] = path
+            when "size"
+              @entry_attributes[:size] = Integer(@text, 10)
+            when "author"
+              @revision_attributes[:author] = @text
+            when "date"
+              @revision_attributes[:date] = Time.iso8601(@text).localtime
             when "entry"
               if @entry_attributes[:kind] == "file"
                 @entries << Entry.new(@entry_attributes)
@@ -84,22 +94,11 @@ module Redmine
               @entry_attributes[:lastrev] = Revision.new(@revision_attributes)
               @revision_attributes = nil
             end
-            @tag_names.pop
+            @text = +""
           end
 
           def characters(text)
-            case @tag_names.last
-            when "name"
-              path = "#{@path_prefix}#{text}"
-              @entry_attributes[:name] = CGI.unescape(path)
-              @entry_attributes[:path] = path
-            when "size"
-              @entry_attributes[:size] = Integer(text, 10)
-            when "author"
-              @revision_attributes[:author] = text
-            when "date"
-              @revision_attributes[:date] = Time.iso8601(text).localtime
-            end
+            @text << text
           end
         end
 

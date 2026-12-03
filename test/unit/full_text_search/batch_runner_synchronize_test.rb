@@ -114,6 +114,25 @@ module FullTextSearch
       end
     end
 
+    def test_subversion_repository_xml_special_character_file
+      project = Project.find(3)
+      Dir.mktmpdir do |dir|
+        repository_url = build_xml_special_character_file_repository(dir)
+        repository = Repository::Subversion.create(:project => project,
+                                                   :url => repository_url)
+        repository.fetch_changesets
+        Target.changes.destroy_all
+        runner = BatchRunner.new
+        runner.synchronize_repositories(project: project)
+        assert_equal([
+                       "/dir/a&b.txt@2",
+                       "/dir/a.txt@1",
+                       "/dir/b.txt@1",
+                     ],
+                     Target.changes.pluck(:title).sort)
+      end
+    end
+
     def test_new_git_repository
       unless Target.multiple_column_unique_key_update_is_supported?
         skip("Need Mroonga 9.05 or later")
