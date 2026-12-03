@@ -49,8 +49,7 @@ module FullTextSearch
       # `file:///repository/dir`. Redmine creates `Change` for all
       # changed paths from the repository root, but only files under
       # the registered path (`/dir`) are search targets in that case.
-      return false unless @repository.url.start_with?(@repository.root_url)
-      sub_path = @repository.url.delete_prefix(@repository.root_url).chomp("/")
+      sub_path = @repository.scm.sub_path
       return false if sub_path.empty?
       not (@path == sub_path or @path.start_with?("#{sub_path}/"))
     end

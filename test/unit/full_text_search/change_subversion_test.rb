@@ -430,5 +430,45 @@ module FullTextSearch
         ])
       end
     end
+
+    def test_out_of_sub_path_file_url_with_upper_case_scheme
+      Dir.mktmpdir do |dir|
+        repository_url = build_out_of_sub_path_file_repository(dir)
+        url = "#{repository_url.sub("file://", "FILE://")}/dir"
+        repository = Repository::Subversion.create(:project => @project,
+                                                   :url => url)
+        repository.fetch_changesets
+
+        changeset = repository.changesets.find_by!(revision: "2")
+        out_of_sub_path_a_change = changeset.filechanges.find_by!(path: "/a.txt")
+        b_change = changeset.filechanges.find_by!(path: "/dir/b.txt")
+        a_target = Target.find_by(source_id: out_of_sub_path_a_change.id,
+                                  source_type_id: Type.change.id)
+        b_target = Target.find_by(source_id: b_change.id,
+                                  source_type_id: Type.change.id)
+        assert_equal([
+          nil,
+          {
+            "project_id" => @project.id,
+            "source_id" => b_change.id,
+            "source_type_id" => Type.change.id,
+            "last_modified_at" => changeset.committed_on,
+            "registered_at" => changeset.committed_on,
+            "container_id" => repository.id,
+            "container_type_id" => Type.repository.id,
+            "title" => "/dir/b.txt@2",
+            "content" => "FILE: modified b.txt\n",
+            "custom_field_id" => null_number,
+            "is_private" => null_boolean,
+            "is_container_private" => null_boolean,
+            "tag_ids" => [Tag.extension("txt").id],
+          },
+        ],
+        [
+          a_target,
+          b_target.attributes.except("id"),
+        ])
+      end
+    end
   end
 end
