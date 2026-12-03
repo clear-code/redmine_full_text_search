@@ -103,10 +103,17 @@ module Redmine
           end
         end
 
+        def sub_path
+          return "" if root_url.blank?
+          # `svn info` normalizes scheme and host to lower case.
+          # So we ignore case to compare them.
+          root_url_pattern = /\A#{Regexp.escape(root_url)}/i
+          return "" unless url.match?(root_url_pattern)
+          url.sub(root_url_pattern, "").chomp("/")
+        end
+
         def all_file_entries(identifier=nil)
-          prefix = url.gsub(root_url, "")
-          prefix = "/#{prefix}" unless prefix.start_with?("/")
-          prefix = "#{prefix}/" unless prefix.end_with?("/")
+          prefix = "#{sub_path}/"
           if identifier and identifier.to_i > 0
             identifier = identifier.to_i
           else
