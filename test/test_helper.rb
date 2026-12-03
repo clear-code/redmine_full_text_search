@@ -307,4 +307,18 @@ module SubversionRepositoryBuilder
                 work_path)
     repository_url
   end
+
+  def build_out_of_sub_path_file_repository(dir)
+    repository_url = create_test_repository(dir)
+
+    work_path = File.join(dir, "work")
+    run_command("svn", "checkout", repository_url, work_path)
+    File.write(File.join(work_path, "a.txt"), "FILE: out of dir a.txt\n")
+    run_command("svn", "add", File.join(work_path, "a.txt"))
+    File.write(File.join(work_path, "dir", "b.txt"), "FILE: modified b.txt\n")
+    run_command("svn", "commit",
+                "-m", "Add a.txt and modify dir/b.txt",
+                work_path)
+    repository_url
+  end
 end

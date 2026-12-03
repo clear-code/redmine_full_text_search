@@ -29,6 +29,7 @@ module FullTextSearch
     private
     def fetch_entry
       trace("Fetched an entry") do
+        return nil if out_of_sub_path?
         relative_path = @repository.relative_path(@path)
         parts = relative_path.to_s.split(%r{[\/\\]}).select {|n| !n.blank?}
         search_path = parts[0..-2].join('/')
@@ -40,6 +41,18 @@ module FullTextSearch
           entries&.detect {|entry| entry.name == search_name}
         end
       end
+    end
+
+    def out_of_sub_path?
+      return false unless @repository.is_a?(Repository::Subversion)
+      # Subversion can register a repository with a sub path such as
+      # `file:///repository/dir`. Redmine creates `Change` for all
+      # changed paths from the repository root, but only files under
+      # the registered path (`/dir`) are search targets in that case.
+      return false unless @repository.url.start_with?(@repository.root_url)
+      sub_path = @repository.url.delete_prefix(@repository.root_url).chomp("/")
+      return false if sub_path.empty?
+      not (@path == sub_path or @path.start_with?("#{sub_path}/"))
     end
 
     @@cache_mutex = Mutex.new
