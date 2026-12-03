@@ -133,6 +133,22 @@ module FullTextSearch
       end
     end
 
+    def test_subversion_repository_list_failure
+      project = Project.find(3)
+      Dir.mktmpdir do |dir|
+        repository_url = create_test_repository(dir)
+        repository = Repository::Subversion.create(:project => project,
+                                                   :url => repository_url)
+        repository.fetch_changesets
+
+        FileUtils.rm_rf(File.join(dir, "repository"))
+        runner = BatchRunner.new
+        assert_no_difference("Target.count") do
+          runner.synchronize_repositories(project: project)
+        end
+      end
+    end
+
     def test_new_git_repository
       unless Target.multiple_column_unique_key_update_is_supported?
         skip("Need Mroonga 9.05 or later")
@@ -163,6 +179,23 @@ module FullTextSearch
       runner = BatchRunner.new
       assert_difference("Target.count", 9) do
         runner.synchronize_repositories(project: project)
+      end
+    end
+
+    def test_git_repository_list_failure
+      project = Project.find(3)
+      Dir.mktmpdir do |dir|
+        url = File.join(dir, "git")
+        FileUtils.cp_r(self.class.repository_path("git"), url)
+        repository = Repository::Git.create(:project => project,
+                                            :url => url)
+        repository.fetch_changesets
+
+        FileUtils.rm_rf(url)
+        runner = BatchRunner.new
+        assert_no_difference("Target.count") do
+          runner.synchronize_repositories(project: project)
+        end
       end
     end
 

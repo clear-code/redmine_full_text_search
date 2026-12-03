@@ -219,6 +219,12 @@ module FullTextSearch
         all_file_entries = repository.scm.all_file_entries
         list_bar.advance
         list_bar.finish
+        if all_file_entries.nil?
+          Rails.logger.warn("[full_text_search][synchronize] " +
+                            "Skip a repository because listing files failed: " +
+                            "repository_id=#{repository.id}")
+          return
+        end
 
         update_bar = create_progress_bar("#{label}:Update",
                                          total: all_file_entries.size)
