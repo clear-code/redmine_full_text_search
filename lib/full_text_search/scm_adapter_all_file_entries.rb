@@ -105,9 +105,13 @@ module Redmine
 
         def sub_path
           return "" if root_url.blank?
+          # `root_url` is encoded because it's the result of `svn info`.
+          # `url` isn't encoded because it's the user input as is.
+          # So we unencode `root_url` to compare them.
+          unencoded_root_url = Addressable::URI.unencode(root_url)
           # `svn info` normalizes scheme and host to lower case.
           # So we ignore case to compare them.
-          root_url_pattern = /\A#{Regexp.escape(root_url)}/i
+          root_url_pattern = /\A#{Regexp.escape(unencoded_root_url)}/i
           return "" unless url.match?(root_url_pattern)
           url.sub(root_url_pattern, "").chomp("/")
         end
