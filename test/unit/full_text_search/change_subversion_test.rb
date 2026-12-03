@@ -71,6 +71,23 @@ module FullTextSearch
                    ])
     end
 
+    def test_repository_entry_caches_missing_directory_entries
+      url = self.class.subversion_repository_url
+      repository = Repository::Subversion.create(project: @project, url: url)
+      calls = 0
+      scm = repository.scm
+      original_entries = scm.method(:entries)
+      scm.define_singleton_method(:entries) do |*args|
+        calls += 1
+        original_entries.call(*args)
+      end
+      2.times do
+        entry = RepositoryEntry.new(repository, "/nonexistent_dir/a.txt", "HEAD")
+        assert_equal(false, entry.exist?)
+      end
+      assert_equal(1, calls)
+    end
+
     def test_fetch_changesets_sub_path
       url = "#{self.class.subversion_repository_url}/subversion_test"
       repository = Repository::Subversion.create(:project => @project,
