@@ -321,4 +321,14 @@ module SubversionRepositoryBuilder
                 work_path)
     repository_url
   end
+
+  def build_xml_special_character_file_repository(dir)
+    repository_url = create_test_repository(dir)
+    path = File.join(dir, "a&b.txt")
+    File.write(path, "FILE: a&b.txt\n")
+    run_command("svn", "import",
+                path, "#{repository_url}/dir/a&b.txt",
+                "-m", "Add dir/a&b.txt")
+    repository_url
+  end
 end
