@@ -22,7 +22,14 @@ module FullTextSearch
 
     def cat(&block)
       trace("Fetched content") do
-        @repository.scm.cat_io(@path, @identifier, &block)
+        path = @path
+        if subversion?
+          # We remove the leading `/` to avoid a Redmine bug. Redmine
+          # encodes `root_url` twice for a path that starts with `/`.
+          # See also: https://www.redmine.org/issues/7505#note-6
+          path = @repository.relative_path(@path).delete_prefix("/")
+        end
+        @repository.scm.cat_io(path, @identifier, &block)
       end
     end
 
@@ -43,8 +50,12 @@ module FullTextSearch
       end
     end
 
+    def subversion?
+      @repository.is_a?(Repository::Subversion)
+    end
+
     def out_of_sub_path?
-      return false unless @repository.is_a?(Repository::Subversion)
+      return false unless subversion?
       # Subversion can register a repository with a sub path such as
       # `file:///repository/dir`. Redmine creates `Change` for all
       # changed paths from the repository root, but only files under
