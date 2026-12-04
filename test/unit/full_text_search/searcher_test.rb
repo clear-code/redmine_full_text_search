@@ -264,6 +264,64 @@ module FullTextSearch
                          attachment_records.collect(&:source_id))
     end
 
+    def test_files
+      issue_attachment = Attachment.generate!(container: Issue.find(1))
+      project_attachment = Attachment.generate!(container: @project)
+      version_attachment =
+        Attachment.generate!(container: @project.versions.first)
+      parameters = {
+        files: "1",
+        limit: "-1",
+      }
+      attachment_records = search(parameters).records.find_all do |record|
+        record.source_type_id == Type.attachment.id
+      end
+      assert_include(project_attachment.id,
+                     attachment_records.collect(&:source_id))
+      assert_include(version_attachment.id,
+                     attachment_records.collect(&:source_id))
+      assert_not_include(issue_attachment.id,
+                         attachment_records.collect(&:source_id))
+    end
+
+    def test_not_files
+      issue_attachment = Attachment.generate!(container: Issue.find(1))
+      project_attachment = Attachment.generate!(container: @project)
+      version_attachment =
+        Attachment.generate!(container: @project.versions.first)
+      parameters = {
+        issues: "1",
+        attachments: "1",
+        limit: "-1",
+      }
+      attachment_records = search(parameters).records.find_all do |record|
+        record.source_type_id == Type.attachment.id
+      end
+      assert_include(issue_attachment.id,
+                     attachment_records.collect(&:source_id))
+      assert_not_include(project_attachment.id,
+                         attachment_records.collect(&:source_id))
+      assert_not_include(version_attachment.id,
+                         attachment_records.collect(&:source_id))
+    end
+
+    def test_files_drilldown
+      Attachment.generate!(container: @project)
+      Attachment.generate!(container: @project.versions.first)
+      parameters = {
+        issues: "1",
+        limit: "-1",
+      }
+      n_files =
+        Target
+          .where(project_id: @project.id,
+                 source_type_id: Type.attachment.id,
+                 container_type_id: [Type.project.id, Type.version.id])
+          .count
+      assert_equal(n_files,
+                   search(parameters).source_drilldown("files"))
+    end
+
     def test_private_issue_invisible
       issue = generate_private_issue(author: User.find(2))
       parameters = {
