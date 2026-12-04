@@ -45,7 +45,9 @@ module Redmine
             entry.path
           end
         rescue ScmCommandAborted
-          []
+          # `nil` means that we can't get entries.
+          # `[]` means that there are no entries.
+          nil
         end
       end
 
@@ -138,7 +140,10 @@ module Redmine
               logger.error(e.backtrace.join("\n"))
             end
           end
-          return [] if $? && $?.exitstatus != 0
+          # `nil` means that we can't get entries.
+          # `[]` means that there are no entries.
+          return nil if $? && $?.exitstatus != 0
+
           logger.debug("Found #{entries.size} entries in the repository for #{root}") if logger && logger.debug?
           entries.sort_by do |entry|
             entry.path
