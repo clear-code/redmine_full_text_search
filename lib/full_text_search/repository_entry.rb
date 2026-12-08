@@ -70,9 +70,17 @@ module FullTextSearch
     def fetch_entries(path)
       trace("Fetched entries") do
         cache_key = [@repository.id, path, @identifier]
+        entries = @@cache_mutex.synchronize do
+          @@cached_entries[cache_key]
+        end
+        next entries if entries
+
+        entries = @repository.scm.entries(path, @identifier)
+        # We don't cache `nil` because it may be a temporary failure.
+        next nil if entries.nil?
+
         @@cache_mutex.synchronize do
-          @@cached_entries[cache_key] ||=
-            @repository.scm.entries(path, @identifier)
+          @@cached_entries[cache_key] = entries
         end
       end
     end
