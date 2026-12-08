@@ -556,6 +556,8 @@ module FullTextSearch
         changes.each do |change|
           ChangeMapper.redmine_mapper(change).upsert_fts_target
         end
+        assert_nil(Target.find_by(source_id: original_b_change.id,
+                                  source_type_id: Type.change.id))
         runner = BatchRunner.new
         runner.synchronize_repositories(project: @project)
         runner.reload_fts_targets(project: @project)
