@@ -365,12 +365,7 @@ module FullTextSearch
 
     def collect_not_search_type_conditions
       conditions = []
-
-      not_search_types = @request.not_search_types
-      if @request.choose_one_project?
-        not_search_types -= ["projects"]
-      end
-      not_search_types.each do |not_search_type|
+      @request.not_search_types.each do |not_search_type|
         case not_search_type
         when "files"
           conditions << files_condition
@@ -382,7 +377,6 @@ module FullTextSearch
           conditions << "container_type_id == #{not_search_type_id}"
         end
       end
-
       conditions
     end
 
