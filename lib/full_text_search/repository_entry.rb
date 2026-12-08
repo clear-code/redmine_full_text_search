@@ -67,6 +67,7 @@ module FullTextSearch
 
     @@cache_mutex = Mutex.new
     @@cached_entries = {}
+    MAX_CACHED_ENTRIES = 20_000 # No reason.
     def fetch_entries(path)
       trace("Fetched entries") do
         cache_key = [@repository.id, path, @identifier]
@@ -80,6 +81,10 @@ module FullTextSearch
         next nil if entries.nil?
 
         @@cache_mutex.synchronize do
+          if @@cached_entries.size >= MAX_CACHED_ENTRIES
+            # Remove the oldest one.
+            @@cached_entries.shift
+          end
           @@cached_entries[cache_key] = entries
         end
       end
