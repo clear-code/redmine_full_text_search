@@ -322,6 +322,21 @@ module FullTextSearch
                    search(parameters).source_drilldown("files"))
     end
 
+    def test_project_custom_value_invisible_in_project
+      custom_field = ProjectCustomField.generate!(searchable: true)
+      custom_value = custom_field.custom_values.create!(value: "FTS CUSTOM FIELD",
+                                                        customized: @project)
+      parameters = {
+        files: "1",
+        limit: "-1",
+      }
+      custom_value_records = search(parameters).records.find_all do |record|
+        record.source_type_id == Type.custom_value.id
+      end
+      assert_not_include(custom_value.id,
+                         custom_value_records.collect(&:source_id))
+    end
+
     def test_private_issue_invisible
       issue = generate_private_issue(author: User.find(2))
       parameters = {
