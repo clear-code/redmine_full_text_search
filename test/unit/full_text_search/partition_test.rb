@@ -75,6 +75,46 @@ SELECT source_id
       assert_equal([99999], result)
     end
 
+    def test_update_with_registered_at
+      registered_at = Time.zone.local(@future_year, 10, 10)
+      data = {
+        source_id: 99999,
+        source_type_id: Type.issue.id,
+        project_id: 1,
+        title: "Partition test",
+        content: "Partition test content",
+        last_modified_at: registered_at,
+        registered_at: registered_at,
+      }
+      target = Target.create(data)
+
+      target.title = "Updated partition test"
+      assert_queries_match(/\AUPDATE "fts_targets" .*"registered_at" = /) do
+        target.save!
+      end
+      assert_equal("Updated partition test",
+                   Target.find(target.id).title)
+    end
+
+    def test_destroy_with_registered_at
+      registered_at = Time.zone.local(@future_year, 10, 10)
+      data = {
+        source_id: 99999,
+        source_type_id: Type.issue.id,
+        project_id: 1,
+        title: "Partition test",
+        content: "Partition test content",
+        last_modified_at: registered_at,
+        registered_at: registered_at,
+      }
+      target = Target.create(data)
+
+      assert_queries_match(/\ADELETE FROM "fts_targets" .*"registered_at" = /) do
+        target.destroy!
+      end
+      assert_equal(false, Target.exists?(target.id))
+    end
+
     private
     def connection
       ActiveRecord::Base.connection

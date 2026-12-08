@@ -9,6 +9,13 @@ module FullTextSearch
 
       before_save :ensure_partition
 
+      if Partition.partitioned?
+        # `fts_targets` is partitioned by `registered_at`. This adds
+        # `registered_at` to conditions of queries for a record such as
+        # `UPDATE` and `DELETE` so that PostgreSQL can prune partitions.
+        query_constraints :id, :registered_at
+      end
+
       private def ensure_partition
         return if registered_at.blank?
         Partition.ensure_created_later(registered_at.year)
