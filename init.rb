@@ -36,6 +36,7 @@ end
 
 Redmine::Search.map do |search|
   search.register :changes
+  search.register :files
 end
 
 Redmine::MenuManager.map :admin_menu do |menu|

@@ -25,6 +25,17 @@ module FullTextSearch
                     "container_type",
                     "keys" => "container_type_id",
                     "limit" => "-1")
+      if use_slices?
+        # These are for counting `files` and `projects`.
+        add_slice(arguments,
+                  "files",
+                  "filter" => files_condition,
+                  "limit" => "0")
+        add_slice(arguments,
+                  "projects",
+                  "filter" => projects_condition,
+                  "limit" => "0")
+      end
       not_search_type_conditions = collect_not_search_type_conditions
       if not_search_type_conditions.empty?
         prefix = ""
@@ -219,6 +230,27 @@ module FullTextSearch
         "(#{conditions.join(' || ')})"
     end
 
+    def projects_condition
+      # `projects` don't include `files`. So we exclude attachments.
+      project_type_id = Type.project.id
+      "(source_type_id == #{project_type_id} || " +
+        "(container_type_id == #{project_type_id} && " +
+        "source_type_id != #{Type.attachment.id}))"
+    end
+
+    def files_condition
+      # `files` are attachments of projects and versions.
+      # They are in the `Files` tab.
+      container_type_conditions = [
+        Type.project.id,
+        Type.version.id,
+      ].collect do |type_id|
+        "container_type_id == #{type_id}"
+      end
+      "(source_type_id == #{Type.attachment.id} && " +
+        "(#{container_type_conditions.join(' || ')}))"
+    end
+
     def filter
       project_ids = @request.target_project_ids
       return nil if project_ids.empty?
@@ -321,18 +353,11 @@ module FullTextSearch
       invisible_files_project_ids =
         project_ids - @request.viewable_project_ids("files")
       if invisible_files_project_ids.present?
-        container_type_conditions = [
-          Type.project.id,
-          Type.version.id,
-        ].collect do |type_id|
-          "container_type_id == #{type_id}"
-        end
         conditions << "&!"
         conditions <<
           "(in_values(project_id, " +
           "#{invisible_files_project_ids.join(', ')}) && " +
-          "source_type_id == #{Type.attachment.id} && " +
-          "(#{container_type_conditions.join(' || ')}))"
+          "#{files_condition})"
       end
 
       conditions.join(" ")
@@ -346,9 +371,16 @@ module FullTextSearch
         not_search_types -= ["projects"]
       end
       not_search_types.each do |not_search_type|
-        not_search_type_id = Type[not_search_type].id
-        conditions << "source_type_id == #{not_search_type_id}"
-        conditions << "container_type_id == #{not_search_type_id}"
+        case not_search_type
+        when "files"
+          conditions << files_condition
+        when "projects"
+          conditions << projects_condition
+        else
+          not_search_type_id = Type[not_search_type].id
+          conditions << "source_type_id == #{not_search_type_id}"
+          conditions << "container_type_id == #{not_search_type_id}"
+        end
       end
 
       conditions
@@ -407,6 +439,12 @@ module FullTextSearch
         arguments["#{prefix}drilldowns[#{label}].#{name}"] = value
       end
     end
+
+    def add_slice(arguments, label, options)
+      options.each do |name, value|
+        arguments["slices[#{label}].#{name}"] = value
+      end
+    end
   end
 
   class ResultSet
@@ -463,6 +501,10 @@ module FullTextSearch
     end
 
     def source_drilldown(name)
+      # If there is a slice for counting, we use it.
+      slice = @response.slices[name]
+      return slice.n_hits if slice
+
       target_id  = Type[name].id
       count = 0
       @response.drilldowns["source_type"].records.each do |record|
