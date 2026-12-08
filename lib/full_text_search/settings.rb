@@ -76,6 +76,13 @@ module FullTextSearch
       end
     end
 
+    def text_extraction_excluded_extensions
+      extensions = @raw["text_extraction_excluded_extensions"] || ""
+      extensions.split(/[\s,]+/).filter_map do |extension|
+        extension.delete_prefix(".").downcase.presence
+      end
+    end
+
     external_command_max_memory_in_mb = 1024
     if File.readable?("/proc/meminfo")
       File.open("/proc/meminfo") do |meminfo|

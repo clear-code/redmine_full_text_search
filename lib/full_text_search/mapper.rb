@@ -164,6 +164,10 @@ module FullTextSearch
         [@record.class.name, @record.id],
       ]
       trace_data.concat(metadata)
+      if text_extraction_excluded?(metadata)
+        tracer.trace(:info, "Skipped by extension", trace_data)
+        return ""
+      end
       begin
         extractor = TextExtractor.new
         content = yield(extractor)
@@ -182,6 +186,13 @@ module FullTextSearch
                      error: error)
         nil
       end
+    end
+
+    def text_extraction_excluded?(metadata)
+      path = metadata.assoc("path")[1]
+      extension = File.extname(path).delete_prefix(".").downcase
+      Setting.plugin_full_text_search.text_extraction_excluded_extensions
+        .include?(extension)
     end
 
     if ActiveRecord::Base.connection_db_config.adapter == "mysql2"
