@@ -234,6 +234,40 @@ module FullTextSearch
                    ])
     end
 
+    def test_excluded_extension
+      filename = "japanese.txt"
+      file = fixture_file_upload(fixture_file_path(filename), "text/plain")
+      attachment = nil
+      messages = capture_log do
+        with_settings(plugin_full_text_search: {
+                        "text_extraction_excluded_extensions" => "pdf, .txt",
+                      }) do
+          attachment = Attachment.generate!(file: file)
+        end
+      end
+      target = attachment.to_fts_target
+      context = {
+        attachment: attachment,
+        fts_target: target,
+        path: attachment.filename,
+        content_type: "text/plain",
+      }
+      assert_equal([
+                     "",
+                     [
+                       [
+                         :info,
+                         format_log_message("Skipped by extension",
+                                            context),
+                       ],
+                     ],
+                   ],
+                   [
+                     target.content,
+                     messages,
+                   ])
+    end
+
     def test_have_null
       filename = "have-null.txt"
       file = fixture_file_upload(fixture_file_path(filename), "text/plain")
