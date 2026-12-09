@@ -155,7 +155,8 @@ module FullTextSearch
           end
         else
           bar.iterate(record_ids.each) do |record_id|
-            record = redmine_class.find(record_id)
+            record = redmine_class.find_by(id: record_id)
+            next unless record
             mapper = mapper_class.redmine_mapper(record)
             mapper.upsert_fts_target(extract_text: options.extract_text,
                                      extract_text_priority_offset: SYNCHRONIZE_PRIORITY_OFFSET)
