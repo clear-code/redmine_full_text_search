@@ -71,6 +71,23 @@ module FullTextSearch
                    ])
     end
 
+    def test_streaming_head_synchronize_rebuilds_moved_directory
+      Dir.mktmpdir do |dir|
+        repository_url = build_move_directory_repository(dir)
+        repository = Repository::Subversion.create(project: @project,
+                                                   url: repository_url)
+        repository.fetch_changesets
+        Target.where(source_type_id: Type.change.id,
+                     container_id: repository.id).delete_all
+        runner = BatchRunner.new
+        runner.synchronize_repositories(project: @project)
+        titles = Target.where(source_type_id: Type.change.id,
+                              container_id: repository.id)
+                       .order(:title).pluck(:title)
+        assert_equal(["/renamed/a.txt@2", "/renamed/b.txt@2"], titles)
+      end
+    end
+
     def test_fetch_changesets_sub_path
       url = "#{self.class.subversion_repository_url}/subversion_test"
       repository = Repository::Subversion.create(:project => @project,
