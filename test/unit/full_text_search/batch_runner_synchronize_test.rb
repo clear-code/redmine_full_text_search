@@ -476,7 +476,47 @@ module FullTextSearch
     end
   end
 
-  class BatchRunnerExtractTextPriorityTest < ActiveSupport::TestCase
+  class BatchRunnerSynchronizeTestLater < ActiveSupport::TestCase
+    include ActiveJob::TestHelper
+
+    fixtures :attachments
+    fixtures :documents
+    fixtures :enabled_modules
+    fixtures :enumerations
+    fixtures :issue_statuses
+    fixtures :issues
+    fixtures :projects
+    fixtures :projects_trackers
+    fixtures :roles
+    fixtures :trackers
+    fixtures :users
+
+    def queue_adapter_for_test
+      ActiveJob::QueueAdapters::TestAdapter.new
+    end
+
+    def test_bulk_enqueue
+      Target.destroy_all
+      project = Project.find(1)
+      expected_batch_sizes = FullTextSearch.resolver.collect do |_redmine_class, mapper_class|
+        mapper_class.not_mapped_redmine_records(project: project).count
+      end
+      expected_batch_sizes.reject!(&:zero?)
+      batch_sizes = []
+      # Collect the number of jobs enqueued by each `ActiveJob.perform_all_later`.
+      callback = lambda do |event|
+        batch_sizes << event.payload[:jobs].size
+      end
+      runner = BatchRunner.new
+      ActiveSupport::Notifications.subscribed(callback,
+                                              "enqueue_all.active_job") do
+        runner.synchronize(project: project, upsert: :later)
+      end
+      assert_equal(expected_batch_sizes, batch_sizes)
+    end
+  end
+
+  class BatchRunnerJobPriorityTest < ActiveSupport::TestCase
     include ActiveJob::TestHelper
 
     fixtures :attachments
@@ -504,6 +544,18 @@ module FullTextSearch
                            priority: expected_priority) do
         runner.synchronize(project: Project.find(1),
                            extract_text: :later)
+      end
+    end
+
+    def test_synchronize_priority_upsert_later
+      Target.destroy_all
+      runner = BatchRunner.new
+      expected_priority =
+        UpsertTargetJob.priority + BatchRunner::SYNCHRONIZE_PRIORITY_OFFSET
+      assert_enqueued_with(job: UpsertTargetJob,
+                           priority: expected_priority) do
+        runner.synchronize(project: Project.find(1),
+                           upsert: :later)
       end
     end
 
