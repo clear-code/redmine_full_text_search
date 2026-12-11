@@ -144,7 +144,12 @@ module FullTextSearch
     def extract_content(fts_target, options)
       case options[:extract_text] || :immediate
       when :immediate
-        extract_text
+        begin
+          extract_text(retryable: true)
+        rescue *TextExtractor::RETRYABLE_ERRORS
+          # `ExtractTextJob` retries later.
+          enqueue_extract_text_job(fts_target, options)
+        end
       when :later
         enqueue_extract_text_job(fts_target, options)
       end

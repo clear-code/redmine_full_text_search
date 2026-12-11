@@ -339,7 +339,7 @@ module FullTextSearch
     fixtures :trackers
     fixtures :users
 
-    def test_extract_text_retryable
+    def with_unavailable_server
       dummy_server_settings = {
         plugin_full_text_search: {
           # No server listens on this port.
@@ -347,10 +347,38 @@ module FullTextSearch
         }
       }
       with_settings(dummy_server_settings) do
-        attachment = Attachment.generate!(file: mock_file)
-        mapper = AttachmentMapper.redmine_mapper(attachment)
-        assert_raise(ChupaText::HTTPServerNetworkError) do
-          mapper.extract_text(retryable: true)
+        yield
+      end
+    end
+
+    class WithRealAdapterTest < self
+      def test_extract_text_retryable
+        with_unavailable_server do
+          attachment = Attachment.generate!(file: mock_file)
+          mapper = AttachmentMapper.redmine_mapper(attachment)
+          assert_raise(ChupaText::HTTPServerNetworkError) do
+            mapper.extract_text(retryable: true)
+          end
+        end
+      end
+    end
+
+    class WithTestAdapterTest < self
+      include ActiveJob::TestHelper
+
+      def queue_adapter_for_test
+        ActiveJob::QueueAdapters::TestAdapter.new
+      end
+
+      def test_immediate
+        with_unavailable_server do
+          attachment = Attachment.generate!(file: mock_file)
+          mapper = AttachmentMapper.redmine_mapper(attachment)
+          mapper.upsert_fts_target
+          target = attachment.to_fts_target
+          assert_enqueued_with(job: ExtractTextJob, args: [target.id])
+          assert_equal([Tag.text_extraction_yet.id],
+                       target.tag_ids & Tag.text_extraction_ids)
         end
       end
     end
