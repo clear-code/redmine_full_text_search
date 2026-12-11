@@ -92,7 +92,12 @@ JOIN repositories
         return if find_newer_fts_targets.exists?
 
         fts_target = nil
-        if @record.from_path
+        current_fts_target = find_fts_target
+        if current_fts_target.persisted?
+          # If `fts_target` of this change already exists,
+          # we use it to avoid registering the same path twice.
+          fts_target = current_fts_target
+        elsif @record.from_path
           from_change =
             Change
               .joins(changeset: :repository)
@@ -106,7 +111,7 @@ JOIN repositories
           end
         end
         fts_target ||= find_old_fts_targets.first
-        fts_target ||= find_fts_target
+        fts_target ||= current_fts_target
         fts_target.title = target_title
         fts_target.source_id = @record.id
         fts_target.source_type_id = Type[@record.class].id
@@ -137,7 +142,7 @@ JOIN repositories
       end
     end
 
-    def extract_text
+    def extract_text(retryable: false)
       changeset = @record.changeset
       repository = changeset.repository
       return if repository.nil?
@@ -155,7 +160,9 @@ JOIN repositories
         ["path", @record.path],
         # ["content-type", content_type],
       ]
-      content = run_text_extractor(fts_target, metadata) do |extractor|
+      content = run_text_extractor(fts_target,
+                                   metadata,
+                                   retryable: retryable) do |extractor|
         entry.cat do |input|
           extractor.extract(Pathname(@record.path),
                             input,
@@ -255,6 +262,20 @@ JOIN repositories
 
       unless RepositoryEntry.new(repository, new_path, changeset.identifier).file?
         # Since it was deleted from the directory after the move, delete it.
+        fts_target.destroy
+        return
+      end
+
+      same_changeset_fts_targets =
+        find_fts_targets(path: new_path)
+          .where(changesets: {id: @record.changeset_id})
+          .where.not(id: fts_target.id)
+      if same_changeset_fts_targets.exists?
+        # A directory may be moved and a file under it may be changed in the same commit.
+        # We can't know which is upserted first.
+        #
+        # If the file is upserted first, it already has its `fts_target`.
+        # So we don't need to move the old `fts_target` here. We destroy it instead.
         fts_target.destroy
         return
       end

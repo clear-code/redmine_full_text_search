@@ -26,6 +26,7 @@ module FullTextSearch
     fixtures :roles
     fixtures :trackers
     fixtures :users
+    fixtures :versions
     fixtures :wiki_pages
     fixtures :wikis
 
@@ -75,6 +76,20 @@ module FullTextSearch
       end
     end
 
+    def test_subversion_repository_sub_path
+      project = Project.find(3)
+      url = "#{self.class.subversion_repository_url}/subversion_test"
+      repository = Repository::Subversion.create(:project => project,
+                                                 :url => url)
+      repository.fetch_changesets
+      repository_info = RepositoryInfo.new(repository)
+      Target.changes.destroy_all
+      runner = BatchRunner.new
+      assert_difference("Target.count", repository_info.files.size) do
+        runner.synchronize_repositories(project: project)
+      end
+    end
+
     def test_subversion_repository_moved_directory
       project = Project.find(3)
       Dir.mktmpdir do |dir|
@@ -96,6 +111,41 @@ module FullTextSearch
                        Target.find_by(title: "/renamed/a.txt@2").id,
                        Target.find_by(title: "/renamed/b.txt@2").id,
                      ])
+      end
+    end
+
+    def test_subversion_repository_xml_special_character_file
+      project = Project.find(3)
+      Dir.mktmpdir do |dir|
+        repository_url = build_xml_special_character_file_repository(dir)
+        repository = Repository::Subversion.create(:project => project,
+                                                   :url => repository_url)
+        repository.fetch_changesets
+        Target.changes.destroy_all
+        runner = BatchRunner.new
+        runner.synchronize_repositories(project: project)
+        assert_equal([
+                       "/dir/a&b.txt@2",
+                       "/dir/a.txt@1",
+                       "/dir/b.txt@1",
+                     ],
+                     Target.changes.pluck(:title).sort)
+      end
+    end
+
+    def test_subversion_repository_list_failure
+      project = Project.find(3)
+      Dir.mktmpdir do |dir|
+        repository_url = create_test_repository(dir)
+        repository = Repository::Subversion.create(:project => project,
+                                                   :url => repository_url)
+        repository.fetch_changesets
+
+        FileUtils.rm_rf(File.join(dir, "repository"))
+        runner = BatchRunner.new
+        assert_no_difference("Target.count") do
+          runner.synchronize_repositories(project: project)
+        end
       end
     end
 
@@ -129,6 +179,23 @@ module FullTextSearch
       runner = BatchRunner.new
       assert_difference("Target.count", 9) do
         runner.synchronize_repositories(project: project)
+      end
+    end
+
+    def test_git_repository_list_failure
+      project = Project.find(3)
+      Dir.mktmpdir do |dir|
+        url = File.join(dir, "git")
+        FileUtils.cp_r(self.class.repository_path("git"), url)
+        repository = Repository::Git.create(:project => project,
+                                            :url => url)
+        repository.fetch_changesets
+
+        FileUtils.rm_rf(url)
+        runner = BatchRunner.new
+        assert_no_difference("Target.count") do
+          runner.synchronize_repositories(project: project)
+        end
       end
     end
 
@@ -177,8 +244,46 @@ module FullTextSearch
       assert_equal(expected_targets.sort_by(&:id),
                    Target.
                      where(source_type_id: attachment_type_id,
-                                container_type_id: document_type_id).
+                           container_type_id: document_type_id).
                      order(:id))
+    end
+
+    def test_attachment_news
+      # There are no attachments of news in fixtures.
+      attachment = Attachment.generate!(container: News.first)
+      attachment_type_id = FullTextSearch::Type[Attachment].id
+      news_type_id = FullTextSearch::Type[News].id
+      Target.where(source_type_id: attachment_type_id,
+                   source_id: attachment.id).destroy_all
+
+      runner = BatchRunner.new
+      runner.synchronize
+      expected_targets = [
+        Target.find_by(source_type_id: attachment_type_id,
+                       source_id: attachment.id),
+      ]
+      assert_equal(expected_targets.sort_by(&:id),
+                   Target
+                     .where(source_type_id: attachment_type_id,
+                            container_type_id: news_type_id)
+                     .order(:id))
+    end
+
+    def test_attachment_version
+      attachments = Attachment.where(container_type: "Version")
+      runner = BatchRunner.new
+      runner.synchronize
+      attachment_type_id = FullTextSearch::Type[Attachment].id
+      version_type_id = FullTextSearch::Type[Version].id
+      expected_targets = attachments.collect do |attachment|
+        Target.find_by(source_type_id: attachment_type_id,
+                       source_id: attachment.id)
+      end
+      assert_equal(expected_targets.sort_by(&:id),
+                   Target
+                     .where(source_type_id: attachment_type_id,
+                            container_type_id: version_type_id)
+                     .order(:id))
     end
 
     def test_archived_attachment_document
@@ -214,6 +319,27 @@ module FullTextSearch
     def test_archived_attachment_message
       attachment = Attachment.where(container_type: "Message").first
       attachment.container.board.project.archive
+      runner = BatchRunner.new
+      runner.synchronize
+      not_archived_projects = Project.where.not(status: Project::STATUS_ARCHIVED)
+      assert_equal([],
+                   Target.pluck(:project_id) - not_archived_projects.pluck(:id))
+    end
+
+    def test_archived_attachment_news
+      # There are no attachments of news in fixtures.
+      attachment = Attachment.generate!(container: News.first)
+      attachment.container.project.archive
+      runner = BatchRunner.new
+      runner.synchronize
+      not_archived_projects = Project.where.not(status: Project::STATUS_ARCHIVED)
+      assert_equal([],
+                   Target.pluck(:project_id) - not_archived_projects.pluck(:id))
+    end
+
+    def test_archived_attachment_version
+      attachment = Attachment.where(container_type: "Version").first
+      attachment.container.project.archive
       runner = BatchRunner.new
       runner.synchronize
       not_archived_projects = Project.where.not(status: Project::STATUS_ARCHIVED)
@@ -347,6 +473,104 @@ module FullTextSearch
       not_archived_projects = Project.where.not(status: Project::STATUS_ARCHIVED)
       assert_equal([],
                    Target.pluck(:project_id) - not_archived_projects.pluck(:id))
+    end
+  end
+
+  class BatchRunnerSynchronizeTestLater < ActiveSupport::TestCase
+    include ActiveJob::TestHelper
+
+    fixtures :attachments
+    fixtures :documents
+    fixtures :enabled_modules
+    fixtures :enumerations
+    fixtures :issue_statuses
+    fixtures :issues
+    fixtures :projects
+    fixtures :projects_trackers
+    fixtures :roles
+    fixtures :trackers
+    fixtures :users
+
+    def queue_adapter_for_test
+      ActiveJob::QueueAdapters::TestAdapter.new
+    end
+
+    def test_bulk_enqueue
+      Target.destroy_all
+      project = Project.find(1)
+      expected_batch_sizes = FullTextSearch.resolver.collect do |_redmine_class, mapper_class|
+        mapper_class.not_mapped_redmine_records(project: project).count
+      end
+      expected_batch_sizes.reject!(&:zero?)
+      batch_sizes = []
+      # Collect the number of jobs enqueued by each `ActiveJob.perform_all_later`.
+      callback = lambda do |event|
+        batch_sizes << event.payload[:jobs].size
+      end
+      runner = BatchRunner.new
+      ActiveSupport::Notifications.subscribed(callback,
+                                              "enqueue_all.active_job") do
+        runner.synchronize(project: project, upsert: :later)
+      end
+      assert_equal(expected_batch_sizes, batch_sizes)
+    end
+  end
+
+  class BatchRunnerJobPriorityTest < ActiveSupport::TestCase
+    include ActiveJob::TestHelper
+
+    fixtures :attachments
+    fixtures :documents
+    fixtures :enabled_modules
+    fixtures :enumerations
+    fixtures :issue_statuses
+    fixtures :issues
+    fixtures :projects
+    fixtures :projects_trackers
+    fixtures :roles
+    fixtures :trackers
+    fixtures :users
+
+    def queue_adapter_for_test
+      ActiveJob::QueueAdapters::TestAdapter.new
+    end
+
+    def test_synchronize_priority
+      Target.destroy_all
+      runner = BatchRunner.new
+      expected_priority =
+        ExtractTextJob.priority + BatchRunner::SYNCHRONIZE_PRIORITY_OFFSET
+      assert_enqueued_with(job: ExtractTextJob,
+                           priority: expected_priority) do
+        runner.synchronize(project: Project.find(1),
+                           extract_text: :later)
+      end
+    end
+
+    def test_synchronize_priority_upsert_later
+      Target.destroy_all
+      runner = BatchRunner.new
+      expected_priority =
+        UpsertTargetJob.priority + BatchRunner::SYNCHRONIZE_PRIORITY_OFFSET
+      assert_enqueued_with(job: UpsertTargetJob,
+                           priority: expected_priority) do
+        runner.synchronize(project: Project.find(1),
+                           upsert: :later)
+      end
+    end
+
+    def test_reload_priority
+      Target.destroy_all
+      runner = BatchRunner.new
+      runner.synchronize(project: Project.find(1))
+      expected_priority =
+        ExtractTextJob.priority + BatchRunner::RELOAD_PRIORITY_OFFSET
+      assert_enqueued_with(job: ExtractTextJob,
+                           priority: expected_priority) do
+        runner.reload_fts_targets(project: Project.find(1),
+                                  type: Attachment,
+                                  extract_text: :later)
+      end
     end
   end
 end

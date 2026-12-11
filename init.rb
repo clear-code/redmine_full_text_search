@@ -34,15 +34,9 @@ Redmine::Plugin.register :full_text_search do
            }
 end
 
-# For backward compatibility with Redmine < 6.
-# ApplicationRecord is inherited from ActiveRecord Models instead of ActiveRecord::Base in Redmine >= 6.
-# ref: https://www.redmine.org/issues/38975
-unless defined?(ApplicationRecord)
-  ApplicationRecord = ActiveRecord::Base
-end
-
 Redmine::Search.map do |search|
   search.register :changes
+  search.register :files
 end
 
 Redmine::MenuManager.map :admin_menu do |menu|
@@ -108,9 +102,7 @@ FullTextSearch::Tag
 FullTextSearch::TagType
 FullTextSearch::Type
 
-if IssueQuery.method_defined?(:sql_for_any_searchable_field)
-  IssueQuery.prepend(FullTextSearch::Hooks::IssueQueryAnySearchable)
-end
+IssueQuery.prepend(FullTextSearch::Hooks::IssueQueryAnySearchable)
 
 # Support plugins
 if defined?(WikiExtensionsTagRelation)

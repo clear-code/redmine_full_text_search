@@ -146,17 +146,32 @@ module FullTextSearch
       when :immediate
         extract_text
       when :later
+        enqueue_extract_text_job(fts_target, options)
+      end
+    end
+
+    def enqueue_extract_text_job(fts_target, options)
+      priority_offset = options[:extract_text_priority_offset]
+      if priority_offset
+        ExtractTextJob
+          .set(priority: ExtractTextJob.priority + priority_offset)
+          .perform_later(fts_target.id)
+      else
         ExtractTextJob.perform_later(fts_target.id)
       end
     end
 
-    def run_text_extractor(fts_target, metadata)
+    def run_text_extractor(fts_target, metadata, retryable: false)
       tracer = Tracer.new("[text-extract]")
       trace_data = [
         ["FullTextSearch::Target", fts_target.id],
         [@record.class.name, @record.id],
       ]
       trace_data.concat(metadata)
+      if text_extraction_excluded?(metadata)
+        tracer.trace(:info, "Skipped by extension", trace_data)
+        return ""
+      end
       begin
         extractor = TextExtractor.new
         content = yield(extractor)
@@ -167,6 +182,7 @@ module FullTextSearch
                      "Failed to extract text",
                      trace_data,
                      error: error)
+        raise if retryable and TextExtractor.retryable_error?(error)
         nil
       rescue NoMemoryError => error
         tracer.trace(:error,
@@ -175,6 +191,13 @@ module FullTextSearch
                      error: error)
         nil
       end
+    end
+
+    def text_extraction_excluded?(metadata)
+      path = metadata.assoc("path")[1]
+      extension = File.extname(path).delete_prefix(".").downcase
+      Setting.plugin_full_text_search.text_extraction_excluded_extensions
+        .include?(extension)
     end
 
     if ActiveRecord::Base.connection_db_config.adapter == "mysql2"

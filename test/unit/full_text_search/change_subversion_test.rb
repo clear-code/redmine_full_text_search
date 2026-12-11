@@ -304,6 +304,22 @@ module FullTextSearch
       end
     end
 
+    def test_move_directory_with_modified_file_move_first
+      assert_move_directory_with_modified_file([
+        "/dir",
+        "/renamed",
+        "/renamed/b.txt",
+      ])
+    end
+
+    def test_move_directory_with_modified_file_modify_first
+      assert_move_directory_with_modified_file([
+        "/renamed/b.txt",
+        "/renamed",
+        "/dir",
+      ])
+    end
+
     def test_replace_directory_with_add
       Dir.mktmpdir do |dir|
         repository_url = build_replace_directory_with_add_repository(dir)
@@ -389,6 +405,209 @@ module FullTextSearch
           b_target,
           c_target.attributes.except("id"),
         ])
+      end
+    end
+
+    def test_out_of_sub_path_file
+      Dir.mktmpdir do |dir|
+        repository_url = build_out_of_sub_path_file_repository(dir)
+        repository = Repository::Subversion.create(:project => @project,
+                                                   :url => "#{repository_url}/dir")
+        repository.fetch_changesets
+
+        changeset = repository.changesets.find_by!(revision: "2")
+        out_of_sub_path_a_change = changeset.filechanges.find_by!(path: "/a.txt")
+        b_change = changeset.filechanges.find_by!(path: "/dir/b.txt")
+        a_target = Target.find_by(source_id: out_of_sub_path_a_change.id,
+                                  source_type_id: Type.change.id)
+        b_target = Target.find_by(source_id: b_change.id,
+                                  source_type_id: Type.change.id)
+        assert_equal([
+          nil,
+          {
+            "project_id" => @project.id,
+            "source_id" => b_change.id,
+            "source_type_id" => Type.change.id,
+            "last_modified_at" => changeset.committed_on,
+            "registered_at" => changeset.committed_on,
+            "container_id" => repository.id,
+            "container_type_id" => Type.repository.id,
+            "title" => "/dir/b.txt@2",
+            "content" => "FILE: modified b.txt\n",
+            "custom_field_id" => null_number,
+            "is_private" => null_boolean,
+            "is_container_private" => null_boolean,
+            "tag_ids" => [Tag.extension("txt").id],
+          },
+        ],
+        [
+          a_target,
+          b_target.attributes.except("id"),
+        ])
+      end
+    end
+
+    def test_out_of_sub_path_file_url_with_upper_case_scheme
+      Dir.mktmpdir do |dir|
+        repository_url = build_out_of_sub_path_file_repository(dir)
+        url = "#{repository_url.sub("file://", "FILE://")}/dir"
+        repository = Repository::Subversion.create(:project => @project,
+                                                   :url => url)
+        repository.fetch_changesets
+
+        changeset = repository.changesets.find_by!(revision: "2")
+        out_of_sub_path_a_change = changeset.filechanges.find_by!(path: "/a.txt")
+        b_change = changeset.filechanges.find_by!(path: "/dir/b.txt")
+        a_target = Target.find_by(source_id: out_of_sub_path_a_change.id,
+                                  source_type_id: Type.change.id)
+        b_target = Target.find_by(source_id: b_change.id,
+                                  source_type_id: Type.change.id)
+        assert_equal([
+          nil,
+          {
+            "project_id" => @project.id,
+            "source_id" => b_change.id,
+            "source_type_id" => Type.change.id,
+            "last_modified_at" => changeset.committed_on,
+            "registered_at" => changeset.committed_on,
+            "container_id" => repository.id,
+            "container_type_id" => Type.repository.id,
+            "title" => "/dir/b.txt@2",
+            "content" => "FILE: modified b.txt\n",
+            "custom_field_id" => null_number,
+            "is_private" => null_boolean,
+            "is_container_private" => null_boolean,
+            "tag_ids" => [Tag.extension("txt").id],
+          },
+        ],
+        [
+          a_target,
+          b_target.attributes.except("id"),
+        ])
+      end
+    end
+
+    def test_out_of_sub_path_file_url_with_space
+      Dir.mktmpdir do |dir|
+        space_dir = File.join(dir, "my repository")
+        FileUtils.mkdir_p(space_dir)
+        repository_url = build_out_of_sub_path_file_repository(space_dir)
+        repository = Repository::Subversion.create(:project => @project,
+                                                   :url => "#{repository_url}/dir")
+        repository.fetch_changesets
+
+        changeset = repository.changesets.find_by!(revision: "2")
+        out_of_sub_path_a_change = changeset.filechanges.find_by!(path: "/a.txt")
+        b_change = changeset.filechanges.find_by!(path: "/dir/b.txt")
+        a_target = Target.find_by(source_id: out_of_sub_path_a_change.id,
+                                  source_type_id: Type.change.id)
+        b_target = Target.find_by(source_id: b_change.id,
+                                  source_type_id: Type.change.id)
+        assert_equal([
+          nil,
+          {
+            "project_id" => @project.id,
+            "source_id" => b_change.id,
+            "source_type_id" => Type.change.id,
+            "last_modified_at" => changeset.committed_on,
+            "registered_at" => changeset.committed_on,
+            "container_id" => repository.id,
+            "container_type_id" => Type.repository.id,
+            "title" => "/dir/b.txt@2",
+            "content" => "FILE: modified b.txt\n",
+            "custom_field_id" => null_number,
+            "is_private" => null_boolean,
+            "is_container_private" => null_boolean,
+            "tag_ids" => [Tag.extension("txt").id],
+          },
+        ],
+        [
+          a_target,
+          b_target.attributes.except("id"),
+        ])
+      end
+    end
+
+    private
+    # `UpsertTargetJob`s for the changes in the same commit may be
+    # performed in any order.
+    # So we process them in the order of `upsert_order`.
+    def assert_move_directory_with_modified_file(upsert_order)
+      Dir.mktmpdir do |dir|
+        repository_url = build_move_directory_with_modified_file_repository(dir)
+        repository = Repository::Subversion.create(:project => @project,
+                                                   :url => repository_url)
+        repository.fetch_changesets
+
+        move_changeset = repository.changesets.find_by!(revision: "2")
+        original_a_change = Change.find_by!(path: "/dir/a.txt")
+        original_b_change = Change.find_by!(path: "/dir/b.txt")
+        modified_b_change = Change.find_by!(path: "/renamed/b.txt")
+
+        # Upsert the changes in the given order.
+        Target.destroy_all
+        changes = [
+          original_a_change,
+          original_b_change,
+        ]
+        changes += upsert_order.collect do |path|
+          move_changeset.filechanges.find_by!(path: path)
+        end
+        changes.each do |change|
+          ChangeMapper.redmine_mapper(change).upsert_fts_target
+        end
+        assert_nil(Target.find_by(source_id: original_b_change.id,
+                                  source_type_id: Type.change.id))
+        runner = BatchRunner.new
+        runner.synchronize_repositories(project: @project)
+        runner.reload_fts_targets(project: @project)
+
+        a_target = Target.find_by(source_id: original_a_change.id,
+                                  source_type_id: Type.change.id)
+        new_b_target = Target.find_by(source_id: modified_b_change.id,
+                                      source_type_id: Type.change.id)
+        old_b_target = Target.find_by(source_id: original_b_change.id,
+                                      source_type_id: Type.change.id)
+        assert_equal(
+          [
+            {
+              "project_id" => @project.id,
+              "source_id" => original_a_change.id,
+              "source_type_id" => Type.change.id,
+              "last_modified_at" => move_changeset.committed_on,
+              "registered_at" => move_changeset.committed_on,
+              "container_id" => repository.id,
+              "container_type_id" => Type.repository.id,
+              "title" => "/renamed/a.txt@2",
+              "content" => "FILE: a.txt\n",
+              "custom_field_id" => null_number,
+              "is_private" => null_boolean,
+              "is_container_private" => null_boolean,
+              "tag_ids" => [Tag.extension("txt").id],
+            },
+            {
+              "project_id" => @project.id,
+              "source_id" => modified_b_change.id,
+              "source_type_id" => Type.change.id,
+              "last_modified_at" => move_changeset.committed_on,
+              "registered_at" => move_changeset.committed_on,
+              "container_id" => repository.id,
+              "container_type_id" => Type.repository.id,
+              "title" => "/renamed/b.txt@2",
+              "content" => "FILE: modified b.txt\n",
+              "custom_field_id" => null_number,
+              "is_private" => null_boolean,
+              "is_container_private" => null_boolean,
+              "tag_ids" => [Tag.extension("txt").id],
+            },
+            nil,
+          ],
+          [
+            a_target.attributes.except("id"),
+            new_b_target.attributes.except("id"),
+            old_b_target,
+          ]
+        )
       end
     end
   end

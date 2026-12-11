@@ -45,7 +45,9 @@ module Redmine
             entry.path
           end
         rescue ScmCommandAborted
-          []
+          # `nil` means that we can't get entries.
+          # `[]` means that there are no entries.
+          nil
         end
       end
 
@@ -54,13 +56,13 @@ module Redmine
           def initialize(path_prefix, entries)
             @path_prefix = path_prefix
             @entries = entries
-            @tag_names = []
+            @text = +""
             @entry_attributes = nil
             @revision_attributes = nil
           end
 
           def start_element(uri, local_name, qname, attributes)
-            @tag_names.push(local_name)
+            @text = +""
             case local_name
             when "entry"
               @entry_attributes = {
@@ -75,6 +77,16 @@ module Redmine
 
           def end_element(uri, local_name, qname)
             case local_name
+            when "name"
+              path = "#{@path_prefix}#{@text}"
+              @entry_attributes[:name] = CGI.unescape(path)
+              @entry_attributes[:path] = path
+            when "size"
+              @entry_attributes[:size] = Integer(@text, 10)
+            when "author"
+              @revision_attributes[:author] = @text
+            when "date"
+              @revision_attributes[:date] = Time.iso8601(@text).localtime
             when "entry"
               if @entry_attributes[:kind] == "file"
                 @entries << Entry.new(@entry_attributes)
@@ -84,28 +96,29 @@ module Redmine
               @entry_attributes[:lastrev] = Revision.new(@revision_attributes)
               @revision_attributes = nil
             end
-            @tag_names.pop
+            @text = +""
           end
 
           def characters(text)
-            case @tag_names.last
-            when "name"
-              path = "#{@path_prefix}#{text}"
-              @entry_attributes[:name] = CGI.unescape(path)
-              @entry_attributes[:path] = path
-            when "size"
-              @entry_attributes[:size] = Integer(text, 10)
-            when "author"
-              @revision_attributes[:author] = text
-            when "date"
-              @revision_attributes[:date] = Time.iso8601(text).localtime
-            end
+            @text << text
           end
         end
 
+        def sub_path
+          return "" if root_url.blank?
+          # `root_url` is encoded because it's the result of `svn info`.
+          # `url` isn't encoded because it's the user input as is.
+          # So we unencode `root_url` to compare them.
+          unencoded_root_url = Addressable::URI.unencode(root_url)
+          # `svn info` normalizes scheme and host to lower case.
+          # So we ignore case to compare them.
+          root_url_pattern = /\A#{Regexp.escape(unencoded_root_url)}/i
+          return "" unless url.match?(root_url_pattern)
+          url.sub(root_url_pattern, "").chomp("/")
+        end
+
         def all_file_entries(identifier=nil)
-          prefix = url.gsub(root_url, "")
-          prefix = "/#{prefix}" unless prefix.start_with?("/")
+          prefix = "#{sub_path}/"
           if identifier and identifier.to_i > 0
             identifier = identifier.to_i
           else
@@ -127,7 +140,10 @@ module Redmine
               logger.error(e.backtrace.join("\n"))
             end
           end
-          return [] if $? && $?.exitstatus != 0
+          # `nil` means that we can't get entries.
+          # `[]` means that there are no entries.
+          return nil if $? && $?.exitstatus != 0
+
           logger.debug("Found #{entries.size} entries in the repository for #{root}") if logger && logger.debug?
           entries.sort_by do |entry|
             entry.path

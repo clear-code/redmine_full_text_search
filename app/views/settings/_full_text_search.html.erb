@@ -59,6 +59,14 @@
 </p>
 
 <p>
+  <%= label_tag("settings[text_extraction_excluded_extensions]",
+                l(:label_full_text_search_text_extraction_excluded_extensions)) %>
+  <%= text_field_tag("settings[text_extraction_excluded_extensions]",
+                     settings.text_extraction_excluded_extensions.join(", ")) %>
+  <em class="info"><%= l(:text_full_text_search_text_extraction_excluded_extensions_note) %></em>
+</p>
+
+<p>
   <%= label_tag("settings[external_command_max_memory_in_mb]",
                 l(:label_full_text_search_external_command_max_memory)) %>
   <%= text_field_tag("settings[external_command_max_memory_in_mb]",

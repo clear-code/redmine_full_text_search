@@ -234,6 +234,40 @@ module FullTextSearch
                    ])
     end
 
+    def test_excluded_extension
+      filename = "japanese.txt"
+      file = fixture_file_upload(fixture_file_path(filename), "text/plain")
+      attachment = nil
+      messages = capture_log do
+        with_settings(plugin_full_text_search: {
+                        "text_extraction_excluded_extensions" => "pdf, .txt",
+                      }) do
+          attachment = Attachment.generate!(file: file)
+        end
+      end
+      target = attachment.to_fts_target
+      context = {
+        attachment: attachment,
+        fts_target: target,
+        path: attachment.filename,
+        content_type: "text/plain",
+      }
+      assert_equal([
+                     "",
+                     [
+                       [
+                         :info,
+                         format_log_message("Skipped by extension",
+                                            context),
+                       ],
+                     ],
+                   ],
+                   [
+                     target.content,
+                     messages,
+                   ])
+    end
+
     def test_have_null
       filename = "have-null.txt"
       file = fixture_file_upload(fixture_file_path(filename), "text/plain")
@@ -292,6 +326,32 @@ module FullTextSearch
         attachment = Attachment.generate!(file: file)
         target = attachment.to_fts_target
         assert_equal("one page", target.content)
+      end
+    end
+  end
+
+  class AttachmentExtractRetryTest < ActiveSupport::TestCase
+    fixtures :enumerations
+    fixtures :issue_statuses
+    fixtures :issues
+    fixtures :projects
+    fixtures :projects_trackers
+    fixtures :trackers
+    fixtures :users
+
+    def test_extract_text_retryable
+      dummy_server_settings = {
+        plugin_full_text_search: {
+          # No server listens on this port.
+          "server_url" => "http://127.0.0.1:229/extraction.json",
+        }
+      }
+      with_settings(dummy_server_settings) do
+        attachment = Attachment.generate!(file: mock_file)
+        mapper = AttachmentMapper.redmine_mapper(attachment)
+        assert_raise(ChupaText::HTTPServerNetworkError) do
+          mapper.extract_text(retryable: true)
+        end
       end
     end
   end

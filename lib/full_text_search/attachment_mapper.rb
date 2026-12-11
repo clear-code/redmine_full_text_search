@@ -33,6 +33,14 @@ LEFT OUTER JOIN boards
   ON container_type = 'Message' AND boards.id = messages.board_id
           JOIN
           .joins(<<-JOIN)
+LEFT OUTER JOIN news
+  ON container_type = 'News' AND news.id = container_id
+          JOIN
+          .joins(<<-JOIN)
+LEFT OUTER JOIN versions
+  ON container_type = 'Version' AND versions.id = container_id
+          JOIN
+          .joins(<<-JOIN)
 LEFT OUTER JOIN wiki_pages
   ON container_type = 'WikiPage' AND wiki_pages.id = container_id
           JOIN
@@ -45,7 +53,9 @@ JOIN projects
   ON (container_type = 'Document' AND projects.id = documents.project_id) OR
      (container_type = 'Issue' AND projects.id = issues.project_id) OR
      (container_type = 'Message' AND projects.id = boards.project_id) OR
+     (container_type = 'News' AND projects.id = news.project_id) OR
      (container_type = 'Project' AND projects.id = container_id) OR
+     (container_type = 'Version' AND projects.id = versions.project_id) OR
      (container_type = 'WikiPage' AND projects.id = wikis.project_id)
           JOIN
       end
@@ -97,7 +107,7 @@ JOIN projects
       extract_content(fts_target, options) unless options[:skip_extract_content]
     end
 
-    def extract_text
+    def extract_text(retryable: false)
       return unless @record.readable?
 
       fts_target = find_fts_target
@@ -110,7 +120,9 @@ JOIN projects
         ["path", path],
         ["content-type", content_type],
       ]
-      content = run_text_extractor(fts_target, metadata) do |extractor|
+      content = run_text_extractor(fts_target,
+                                   metadata,
+                                   retryable: retryable) do |extractor|
         if @record.respond_to?(:raw_data)
           input = StringIO.new(@record.raw_data)
         else

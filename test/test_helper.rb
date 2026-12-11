@@ -241,6 +241,16 @@ module SubversionRepositoryBuilder
     repository_url
   end
 
+  def build_move_directory_twice_with_reused_path_repository(dir)
+    repository_url = build_move_directory_twice_repository(dir)
+    new_file_path = File.join(dir, "new-a.txt")
+    File.write(new_file_path, "FILE: new a.txt\n")
+    run_command("svn", "import",
+                new_file_path, "#{repository_url}/renamed/a.txt",
+                "-m", "Add renamed/a.txt")
+    repository_url
+  end
+
   def build_delete_directory_repository(dir)
     repository_url = create_test_repository(dir)
     run_command("svn", "rm",
@@ -268,6 +278,21 @@ module SubversionRepositoryBuilder
     run_command("svn", "rm", File.join(work_path, "renamed", "b.txt"))
     run_command("svn", "commit",
                 "-m", "Move dir to renamed and remove b.txt",
+                work_path)
+    repository_url
+  end
+
+  def build_move_directory_with_modified_file_repository(dir)
+    repository_url = create_test_repository(dir)
+
+    work_path = File.join(dir, "work")
+    run_command("svn", "checkout", repository_url, work_path)
+    run_command("svn", "move",
+                File.join(work_path, "dir"), File.join(work_path, "renamed"))
+    File.write(File.join(work_path, "renamed", "b.txt"),
+               "FILE: modified b.txt\n")
+    run_command("svn", "commit",
+                "-m", "Move dir to renamed and modify b.txt",
                 work_path)
     repository_url
   end
@@ -305,6 +330,30 @@ module SubversionRepositoryBuilder
     run_command("svn", "commit",
                 "-m", "Replace dir with move directory",
                 work_path)
+    repository_url
+  end
+
+  def build_out_of_sub_path_file_repository(dir)
+    repository_url = create_test_repository(dir)
+
+    work_path = File.join(dir, "work")
+    run_command("svn", "checkout", repository_url, work_path)
+    File.write(File.join(work_path, "a.txt"), "FILE: out of dir a.txt\n")
+    run_command("svn", "add", File.join(work_path, "a.txt"))
+    File.write(File.join(work_path, "dir", "b.txt"), "FILE: modified b.txt\n")
+    run_command("svn", "commit",
+                "-m", "Add a.txt and modify dir/b.txt",
+                work_path)
+    repository_url
+  end
+
+  def build_xml_special_character_file_repository(dir)
+    repository_url = create_test_repository(dir)
+    path = File.join(dir, "a&b.txt")
+    File.write(path, "FILE: a&b.txt\n")
+    run_command("svn", "import",
+                path, "#{repository_url}/dir/a&b.txt",
+                "-m", "Add dir/a&b.txt")
     repository_url
   end
 end

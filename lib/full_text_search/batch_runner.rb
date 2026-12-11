@@ -1,5 +1,8 @@
 module FullTextSearch
   class BatchRunner
+    RELOAD_PRIORITY_OFFSET = 1
+    SYNCHRONIZE_PRIORITY_OFFSET = 5
+
     def initialize(show_progress: false)
       @show_progress = show_progress
     end
@@ -59,12 +62,13 @@ module FullTextSearch
         mapper_class = resolver.resolve(Type.find(target.source_type_id).name)
         if options.upsert == :later
           UpsertTargetJob
-            .set(priority: UpsertTargetJob.priority + 1)
+            .set(priority: UpsertTargetJob.priority + RELOAD_PRIORITY_OFFSET)
             .perform_later(mapper_class.name, target.source_id)
         else
           source_record = target.source_record
           mapper = mapper_class.redmine_mapper(source_record)
-          mapper.upsert_fts_target(extract_text: options.extract_text)
+          mapper.upsert_fts_target(extract_text: options.extract_text,
+                                   extract_text_priority_offset: RELOAD_PRIORITY_OFFSET)
         end
       end
       bar.finish
@@ -135,15 +139,27 @@ module FullTextSearch
           mapper_class.not_mapped_redmine_records(project: options.project)
         bar = bars["#{redmine_class.name}:New"]
         bar.start
-        bar.iterate(new_redmine_records.pluck(:id).each) do |record_id|
-          if options.upsert == :later
-            UpsertTargetJob
-              .set(priority: UpsertTargetJob.priority + 5)
-              .perform_later(mapper_class.name, record_id)
-          else
-            record = redmine_class.find(record_id)
+        record_ids = new_redmine_records.pluck(:id)
+        if options.upsert == :later
+          priority = UpsertTargetJob.priority + SYNCHRONIZE_PRIORITY_OFFSET
+          # Jobs are enqueued in bulk if the queue adapter supports it.
+          # No reason for 1000.
+          record_ids.each_slice(1000) do |sliced_record_ids|
+            jobs = sliced_record_ids.collect do |record_id|
+              job = UpsertTargetJob.new(mapper_class.name, record_id)
+              job.priority = priority
+              job
+            end
+            ActiveJob.perform_all_later(jobs)
+            bar.advance(jobs.size)
+          end
+        else
+          bar.iterate(record_ids.each) do |record_id|
+            record = redmine_class.find_by(id: record_id)
+            next unless record
             mapper = mapper_class.redmine_mapper(record)
-            mapper.upsert_fts_target(extract_text: options.extract_text)
+            mapper.upsert_fts_target(extract_text: options.extract_text,
+                                     extract_text_priority_offset: SYNCHRONIZE_PRIORITY_OFFSET)
           end
         end
         bar.finish
@@ -165,7 +181,8 @@ module FullTextSearch
         bar.start
         bar.iterate(outdated_fts_targets.find_each) do |record|
           mapper = mapper_class.redmine_mapper(record.source_record)
-          mapper.upsert_fts_target(extract_text: options.extract_text)
+          mapper.upsert_fts_target(extract_text: options.extract_text,
+                                   extract_text_priority_offset: SYNCHRONIZE_PRIORITY_OFFSET)
         end
         bar.finish
       end
@@ -213,6 +230,12 @@ module FullTextSearch
         all_file_entries = repository.scm.all_file_entries
         list_bar.advance
         list_bar.finish
+        if all_file_entries.nil?
+          Rails.logger.warn("[full_text_search][synchronize] " +
+                            "Skip a repository because listing files failed: " +
+                            "repository_id=#{repository.id}")
+          return
+        end
 
         update_bar = create_progress_bar("#{label}:Update",
                                          total: all_file_entries.size)
@@ -242,11 +265,12 @@ module FullTextSearch
           existing_target_ids.delete(change.id)
           if options.upsert == :later
             UpsertTargetJob
-              .set(priority: UpsertTargetJob.priority + 5)
+              .set(priority: UpsertTargetJob.priority + SYNCHRONIZE_PRIORITY_OFFSET)
               .perform_later(mapper_class.name, change.id)
           else
             mapper = mapper_class.redmine_mapper(change)
-            mapper.upsert_fts_target(extract_text: options.extract_text)
+            mapper.upsert_fts_target(extract_text: options.extract_text,
+                                     extract_text_priority_offset: SYNCHRONIZE_PRIORITY_OFFSET)
           end
         end
         update_bar.finish
@@ -288,7 +312,7 @@ module FullTextSearch
             perform_method = :perform_now
           end
           UpdateIssueContentJob
-            .set(priority: UpdateIssueContentJob.priority + 5)
+            .set(priority: UpdateIssueContentJob.priority + SYNCHRONIZE_PRIORITY_OFFSET)
             .public_send(perform_method, Issue.name, issue_id, "commit")
         end
         bar.finish
@@ -399,7 +423,7 @@ module FullTextSearch
       def start
       end
 
-      def advance
+      def advance(progress=1)
       end
 
       def finish

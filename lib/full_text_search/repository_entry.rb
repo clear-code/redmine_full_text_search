@@ -22,13 +22,32 @@ module FullTextSearch
 
     def cat(&block)
       trace("Fetched content") do
-        @repository.scm.cat_io(@path, @identifier, &block)
+        path = @path
+        if subversion?
+          # We remove the leading `/` to avoid a Redmine bug. Redmine
+          # encodes `root_url` twice for a path that starts with `/`.
+          # See also: https://www.redmine.org/issues/7505#note-6
+          path = @repository.relative_path(@path).delete_prefix("/")
+        end
+        begin
+          @repository.scm.cat_io(path, @identifier, &block)
+        rescue Redmine::Scm::Adapters::CommandFailed => error
+          # SCM adapters in Redmine wrap errors raised in the block
+          # (e.g. `ChupaText::HTTPServerNetworkError`) by `CommandFailed`.
+          # If the wrapped error is retryable, we re-raise it.
+          if TextExtractor.retryable_error?(error.cause)
+            raise error.cause
+          else
+            raise
+          end
+        end
       end
     end
 
     private
     def fetch_entry
       trace("Fetched an entry") do
+        return nil if out_of_sub_path?
         relative_path = @repository.relative_path(@path)
         parts = relative_path.to_s.split(%r{[\/\\]}).select {|n| !n.blank?}
         search_path = parts[0..-2].join('/')
@@ -42,14 +61,42 @@ module FullTextSearch
       end
     end
 
+    def subversion?
+      @repository.is_a?(Repository::Subversion)
+    end
+
+    def out_of_sub_path?
+      return false unless subversion?
+      # Subversion can register a repository with a sub path such as
+      # `file:///repository/dir`. Redmine creates `Change` for all
+      # changed paths from the repository root, but only files under
+      # the registered path (`/dir`) are search targets in that case.
+      sub_path = @repository.scm.sub_path
+      return false if sub_path.empty?
+      not (@path == sub_path or @path.start_with?("#{sub_path}/"))
+    end
+
     @@cache_mutex = Mutex.new
     @@cached_entries = {}
+    MAX_CACHED_ENTRIES = 20_000 # No reason.
     def fetch_entries(path)
       trace("Fetched entries") do
         cache_key = [@repository.id, path, @identifier]
+        entries = @@cache_mutex.synchronize do
+          @@cached_entries[cache_key]
+        end
+        next entries if entries
+
+        entries = @repository.scm.entries(path, @identifier)
+        # We don't cache `nil` because it may be a temporary failure.
+        next nil if entries.nil?
+
         @@cache_mutex.synchronize do
-          @@cached_entries[cache_key] ||=
-            @repository.scm.entries(path, @identifier)
+          if @@cached_entries.size >= MAX_CACHED_ENTRIES
+            # Remove the oldest one.
+            @@cached_entries.shift
+          end
+          @@cached_entries[cache_key] = entries
         end
       end
     end
