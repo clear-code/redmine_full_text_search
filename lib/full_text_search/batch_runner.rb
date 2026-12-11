@@ -139,12 +139,22 @@ module FullTextSearch
           mapper_class.not_mapped_redmine_records(project: options.project)
         bar = bars["#{redmine_class.name}:New"]
         bar.start
-        bar.iterate(new_redmine_records.pluck(:id).each) do |record_id|
-          if options.upsert == :later
-            UpsertTargetJob
-              .set(priority: UpsertTargetJob.priority + SYNCHRONIZE_PRIORITY_OFFSET)
-              .perform_later(mapper_class.name, record_id)
-          else
+        record_ids = new_redmine_records.pluck(:id)
+        if options.upsert == :later
+          priority = UpsertTargetJob.priority + SYNCHRONIZE_PRIORITY_OFFSET
+          # Jobs are enqueued in bulk if the queue adapter supports it.
+          # No reason for 1000.
+          record_ids.each_slice(1000) do |sliced_record_ids|
+            jobs = sliced_record_ids.collect do |record_id|
+              job = UpsertTargetJob.new(mapper_class.name, record_id)
+              job.priority = priority
+              job
+            end
+            ActiveJob.perform_all_later(jobs)
+            bar.advance(jobs.size)
+          end
+        else
+          bar.iterate(record_ids.each) do |record_id|
             record = redmine_class.find(record_id)
             mapper = mapper_class.redmine_mapper(record)
             mapper.upsert_fts_target(extract_text: options.extract_text,
@@ -412,7 +422,7 @@ module FullTextSearch
       def start
       end
 
-      def advance
+      def advance(progress=1)
       end
 
       def finish
