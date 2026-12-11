@@ -96,5 +96,25 @@ test
                      records.last.attributes.except("id"),
                    ])
     end
+
+    def test_extract_text_retryable
+      url = self.class.repository_path("git")
+      repository = Repository::Git.create(:project => @project,
+                                          :url => url)
+      repository.fetch_changesets
+      change = Change.find_by!(path: "images/edit.png")
+      dummy_server_settings = {
+        plugin_full_text_search: {
+          # No server listens on this port.
+          "server_url" => "http://127.0.0.1:229/extraction.json",
+        }
+      }
+      with_settings(dummy_server_settings) do
+        mapper = ChangeMapper.redmine_mapper(change)
+        assert_raise(ChupaText::HTTPServerNetworkError) do
+          mapper.extract_text(retryable: true)
+        end
+      end
+    end
   end
 end

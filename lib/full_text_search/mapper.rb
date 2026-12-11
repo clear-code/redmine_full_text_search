@@ -157,7 +157,7 @@ module FullTextSearch
       end
     end
 
-    def run_text_extractor(fts_target, metadata)
+    def run_text_extractor(fts_target, metadata, retryable: false)
       tracer = Tracer.new("[text-extract]")
       trace_data = [
         ["FullTextSearch::Target", fts_target.id],
@@ -174,6 +174,7 @@ module FullTextSearch
                      "Failed to extract text",
                      trace_data,
                      error: error)
+        raise if retryable and TextExtractor.retryable_error?(error)
         nil
       rescue NoMemoryError => error
         tracer.trace(:error,

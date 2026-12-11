@@ -107,7 +107,7 @@ JOIN projects
       extract_content(fts_target, options) unless options[:skip_extract_content]
     end
 
-    def extract_text
+    def extract_text(retryable: false)
       return unless @record.readable?
 
       fts_target = find_fts_target
@@ -120,7 +120,9 @@ JOIN projects
         ["path", path],
         ["content-type", content_type],
       ]
-      content = run_text_extractor(fts_target, metadata) do |extractor|
+      content = run_text_extractor(fts_target,
+                                   metadata,
+                                   retryable: retryable) do |extractor|
         if @record.respond_to?(:raw_data)
           input = StringIO.new(@record.raw_data)
         else

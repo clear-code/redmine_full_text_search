@@ -29,7 +29,18 @@ module FullTextSearch
           # See also: https://www.redmine.org/issues/7505#note-6
           path = @repository.relative_path(@path).delete_prefix("/")
         end
-        @repository.scm.cat_io(path, @identifier, &block)
+        begin
+          @repository.scm.cat_io(path, @identifier, &block)
+        rescue Redmine::Scm::Adapters::CommandFailed => error
+          # SCM adapters in Redmine wrap errors raised in the block
+          # (e.g. `ChupaText::HTTPServerNetworkError`) by `CommandFailed`.
+          # If the wrapped error is retryable, we re-raise it.
+          if TextExtractor.retryable_error?(error.cause)
+            raise error.cause
+          else
+            raise
+          end
+        end
       end
     end
 
