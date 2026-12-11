@@ -1,5 +1,9 @@
 module FullTextSearch
   class TextExtractor
+    RETRYABLE_ERRORS = [
+      ChupaText::HTTPServerNetworkError,
+    ]
+
     class << self
       @@extractors = {}
       def extractor
@@ -10,6 +14,12 @@ module FullTextSearch
         extractor = ChupaText::Extractor.new
         extractor.apply_configuration(ChupaText::Configuration.default)
         extractor
+      end
+
+      def retryable_error?(error)
+        RETRYABLE_ERRORS.any? do |retryable_error|
+          error.is_a?(retryable_error)
+        end
       end
     end
 

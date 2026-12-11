@@ -142,7 +142,7 @@ JOIN repositories
       end
     end
 
-    def extract_text
+    def extract_text(retryable: false)
       changeset = @record.changeset
       repository = changeset.repository
       return if repository.nil?
@@ -160,7 +160,9 @@ JOIN repositories
         ["path", @record.path],
         # ["content-type", content_type],
       ]
-      content = run_text_extractor(fts_target, metadata) do |extractor|
+      content = run_text_extractor(fts_target,
+                                   metadata,
+                                   retryable: retryable) do |extractor|
         entry.cat do |input|
           extractor.extract(Pathname(@record.path),
                             input,

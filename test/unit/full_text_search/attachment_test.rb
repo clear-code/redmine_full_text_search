@@ -329,4 +329,30 @@ module FullTextSearch
       end
     end
   end
+
+  class AttachmentExtractRetryTest < ActiveSupport::TestCase
+    fixtures :enumerations
+    fixtures :issue_statuses
+    fixtures :issues
+    fixtures :projects
+    fixtures :projects_trackers
+    fixtures :trackers
+    fixtures :users
+
+    def test_extract_text_retryable
+      dummy_server_settings = {
+        plugin_full_text_search: {
+          # No server listens on this port.
+          "server_url" => "http://127.0.0.1:229/extraction.json",
+        }
+      }
+      with_settings(dummy_server_settings) do
+        attachment = Attachment.generate!(file: mock_file)
+        mapper = AttachmentMapper.redmine_mapper(attachment)
+        assert_raise(ChupaText::HTTPServerNetworkError) do
+          mapper.extract_text(retryable: true)
+        end
+      end
+    end
+  end
 end
