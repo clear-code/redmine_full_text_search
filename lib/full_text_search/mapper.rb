@@ -146,14 +146,18 @@ module FullTextSearch
       when :immediate
         extract_text
       when :later
-        priority_offset = options[:extract_text_priority_offset]
-        if priority_offset
-          ExtractTextJob
-            .set(priority: ExtractTextJob.priority + priority_offset)
-            .perform_later(fts_target.id)
-        else
-          ExtractTextJob.perform_later(fts_target.id)
-        end
+        enqueue_extract_text_job(fts_target, options)
+      end
+    end
+
+    def enqueue_extract_text_job(fts_target, options)
+      priority_offset = options[:extract_text_priority_offset]
+      if priority_offset
+        ExtractTextJob
+          .set(priority: ExtractTextJob.priority + priority_offset)
+          .perform_later(fts_target.id)
+      else
+        ExtractTextJob.perform_later(fts_target.id)
       end
     end
 
