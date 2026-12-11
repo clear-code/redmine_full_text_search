@@ -22,6 +22,7 @@ module FullTextSearch
     attr_writer :options
     attr_accessor :tags
     attr_writer :semantic
+    attr_writer :fuzzy
 
     Redmine::Search.available_search_types.each do |type|
       attr_accessor type
@@ -29,7 +30,12 @@ module FullTextSearch
 
     def initialize(*args, &block)
       Redmine::Search.available_search_types.each do |type|
-        __send__("#{type}=", 1)
+        setter = "#{type}="
+        # A plugin can register a search type after this class is loaded
+        # (e.g. redmine_knowledgebase registers "kb_articles" in
+        # config.after_initialize), so an accessor may not exist for it.
+        next unless respond_to?(setter)
+        __send__(setter, 1)
       end
       super
       @search_id ||= Time.zone.now.to_f.to_s
@@ -50,6 +56,7 @@ module FullTextSearch
         "order_type" => custom_params[:order_type] || order_type,
         "options" => options,
         "semantic" => semantic,
+        "fuzzy" => fuzzy,
       }
       to_params_types(params, custom_params)
       to_params_order_type(params, custom_params)
@@ -133,6 +140,14 @@ module FullTextSearch
 
     def options
       @options.presence || "0"
+    end
+
+    def fuzzy
+      @fuzzy.presence || "0"
+    end
+
+    def fuzzy?
+      fuzzy == "1"
     end
 
     def semantic
