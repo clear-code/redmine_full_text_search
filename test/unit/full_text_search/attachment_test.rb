@@ -351,7 +351,7 @@ module FullTextSearch
       end
     end
 
-    class WithRealAdapterTest < self
+    class WithInlineAdapterTest < self
       def test_extract_text_retryable
         with_unavailable_server do
           attachment = Attachment.generate!(file: mock_file)
@@ -378,6 +378,38 @@ module FullTextSearch
           target = attachment.to_fts_target
           assert_enqueued_with(job: ExtractTextJob, args: [target.id])
           assert_equal([Tag.text_extraction_yet.id],
+                       target.tag_ids & Tag.text_extraction_ids)
+        end
+      end
+
+      def test_job
+        with_unavailable_server do
+          attachment = Attachment.generate!(file: mock_file)
+          mapper = AttachmentMapper.redmine_mapper(attachment)
+          mapper.upsert_fts_target
+          target = attachment.to_fts_target
+          assert_enqueued_with(job: ExtractTextJob, args: [target.id]) do
+            ExtractTextJob.perform_now(target.id)
+          end
+          target.reload
+          assert_equal([Tag.text_extraction_yet.id],
+                       target.tag_ids & Tag.text_extraction_ids)
+        end
+      end
+
+      def test_job_last_attempt
+        with_unavailable_server do
+          attachment = Attachment.generate!(file: mock_file)
+          mapper = AttachmentMapper.redmine_mapper(attachment)
+          mapper.upsert_fts_target
+          target = attachment.to_fts_target
+          job = ExtractTextJob.new(target.id)
+          job.executions = ExtractTextJob::MAX_ATTEMPTS - 1
+          assert_no_enqueued_jobs(only: ExtractTextJob) do
+            job.perform_now
+          end
+          target.reload
+          assert_equal([Tag.text_extraction_error.id],
                        target.tag_ids & Tag.text_extraction_ids)
         end
       end
