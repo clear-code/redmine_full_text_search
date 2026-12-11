@@ -30,7 +30,12 @@ module FullTextSearch
 
     def initialize(*args, &block)
       Redmine::Search.available_search_types.each do |type|
-        __send__("#{type}=", 1)
+        setter = "#{type}="
+        # A plugin can register a search type after this class is loaded
+        # (e.g. redmine_knowledgebase registers "kb_articles" in
+        # config.after_initialize), so an accessor may not exist for it.
+        next unless respond_to?(setter)
+        __send__(setter, 1)
       end
       super
       @search_id ||= Time.zone.now.to_f.to_s

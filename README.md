@@ -107,6 +107,24 @@ $ RAILS_ENV=production bin/rails full_text_search:synchronize
 ...
 ```
 
+### Configure background job queue
+
+This plugin enqueues index update jobs to the `full_text_search` queue.
+If you use Sidekiq for background jobs, Sidekiq must process this queue.
+For example:
+
+```yaml
+# config/sidekiq.yml
+:concurrency: 5
+:queues:
+  - default
+  - mailers
+  - full_text_search
+```
+
+If Sidekiq only processes the `default` queue, index update jobs are
+never executed and the search index stays empty.
+
 ### Synchronize query expansion list
 
 This plugin supports query expansion. You can use this feature to

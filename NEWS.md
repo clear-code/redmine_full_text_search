@@ -1,5 +1,12 @@
 # Redmine FullTextSearch
 
+## 2.0.4 - 2026-12-11
+
+### Fixes
+
+  * Fixed an error on the search page when a plugin registers a search type
+    after this plugin is loaded such as redmine_knowledgebase's "kb_articles".
+
 ## 2.0.3 - 2026-10-13
 
 ### Notes
