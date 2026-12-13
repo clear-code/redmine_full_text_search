@@ -100,14 +100,14 @@ module FullTextSearch
     end
 
     def setup_server
-      port = 40080
       path = "/extraction.json"
-      @server_url = "http://127.0.0.1:#{port}#{path}"
       logger = WEBrick::Log.new
       logger.level = logger.class::ERROR
-      @server = WEBrick::HTTPServer.new(Port: port,
+      @server = WEBrick::HTTPServer.new(BindAddress: "127.0.0.1",
+                                        Port: 0,
                                         Logger: logger,
                                         AccessLog: [])
+      @server_url = "http://127.0.0.1:#{@server.config[:Port]}#{path}"
       @server.mount_proc(path) do |request, response|
         response.status = 200
         response.content_type = "application/json"
