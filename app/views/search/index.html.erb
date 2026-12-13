@@ -7,9 +7,6 @@
 <% end %>
 <% content_for :header_tags do %>
   <%= stylesheet_link_tag "search", :plugin => "full_text_search" %>
-  <% fontawesome_prefix = "fontawesome-free-5.8.2-web" %>
-  <%= stylesheet_link_tag "#{fontawesome_prefix}/css/all.css",
-                          :plugin => "full_text_search" %>
 <% end %>
 
 <h2><%= l(:label_search) %></h2>
@@ -27,12 +24,15 @@
                             id: "search-input",
                             name: "q" %>
       <%= form.button type: "submit", id: "search-submit" do %>
-        <i class="fas fa-search"></i>
+        <%= sprite_icon("search") %>
       <% end %>
     </p>
 
     <fieldset class="collapsible collapsed">
-      <legend onclick="toggleFieldset(this);" class="icon icon-collapsed"><%= l(:label_options) %></legend>
+      <legend onclick="toggleFieldset(this);" class="icon icon-collapsed">
+        <%= sprite_icon("angle-right", rtl: true) %>
+        <%= l(:label_options) %>
+      </legend>
       <div id="options-content" style="display:none;">
         <p><%= project_select_tag %></p>
         <p><label><%= form.check_box "titles_only", name: "titles_only" %>
@@ -98,7 +98,7 @@
     <% if fts_display_score? %>
       <div id="search-elapsed">
         <p>
-          <i class="fas fa-clock"></i>
+          <%= sprite_icon("time") %>
           <%= "%.2f" % [@result_set.elapsed_time] %>s
         </p>
       </div>
@@ -108,22 +108,19 @@
       <ul>
         <li>
           <%= link_to_unless(@search_request.order_target == "score",
-                             tag.i(class: "fas fa-star") + " " +
-                               l(:label_full_text_search_order_target_score),
+                             sprite_icon("fav", l(:label_full_text_search_order_target_score)),
                              url_for(@search_request.to_params(order_target: "score"))) %>
         </li>
         <li>
           <%# 'date' is deprecated but maintained for backward compatibility. %>
           <%# Use 'last_modified_time' or 'registered_time' explicitly. %>
           <%= link_to_unless(["date", "last_modified_time"].include?(@search_request.order_target),
-                             tag.i(class: "fas fa-pen") + " " +
-                               l(:label_full_text_search_order_target_last_modified_time),
+                             sprite_icon("edit", l(:label_full_text_search_order_target_last_modified_time)),
                              url_for(@search_request.to_params(order_target: "last_modified_time"))) %>
         </li>
         <li>
           <%= link_to_unless(@search_request.order_target == "registered_time",
-                             tag.i(class: "fas fa-calendar") + " " +
-                               l(:label_full_text_search_order_target_registered_time),
+                             sprite_icon("time-add", l(:label_full_text_search_order_target_registered_time)),
                              url_for(@search_request.to_params(order_target: "registered_time"))) %>
         </li>
       </ul>
@@ -133,14 +130,12 @@
       <ul>
         <li>
           <%= link_to_unless(@search_request.order_type == "asc",
-                             tag.i(class: "fas fa-sort-numeric-up") + " " +
-                               l(:label_full_text_search_order_type_asc),
+                             sprite_icon("angle-up", l(:label_full_text_search_order_type_asc)),
                              url_for(@search_request.to_params(order_type: "asc"))) %>
         </li>
         <li>
           <%= link_to_unless(@search_request.order_type == "desc",
-                             tag.i(class: "fas fa-sort-numeric-down") + " " +
-                               l(:label_full_text_search_order_type_desc),
+                             sprite_icon("angle-down", l(:label_full_text_search_order_type_desc)),
                              url_for(@search_request.to_params(order_type: "desc"))) %>
         </li>
       </ul>
@@ -189,6 +184,7 @@
     <dl id="search-results">
       <% @result_set.each_with_index do |e, i| %>
         <dt class="<%= e.event_type %> icon icon-<%= e.event_type %>">
+          <%= sprite_icon(e.event_type) %>
           <%= content_tag("span", e.project, :class => "project") unless @project == e.project %>
           <%= link_to(e.event_highlighted_title,
                       search_result_entry_url(e, i),
@@ -201,11 +197,11 @@
             <% end %>
           </ol>
           <span class="last-modified">
-            <i class="fas fa-pen"></i>:
+            <%= sprite_icon("edit") %>:
             <%= format_time(e.last_modified_at) %>
           </span>
           <span class="registered">
-            <i class="fas fa-calendar"></i>:
+            <%= sprite_icon("time-add") %>:
             <%= format_time(e.registered_at) %>
           </span>
         </dd>
