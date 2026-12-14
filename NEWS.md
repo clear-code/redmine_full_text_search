@@ -1,5 +1,125 @@
 # Redmine FullTextSearch
 
+## 2.0.4 - 2026-12-14
+
+### Notes
+
+  * ChupaText 1.3.8 or later is required. Redmine doesn't start with older ChupaText. Run the following after updating this plugin.
+
+    ```bash
+    bundle update chupa-text
+    ```
+
+  * If you use Mroonga 16.15 or later, you need to register `mroonga_command()` explicitly. See README for details.
+
+  * Run the following to synchronize existing data after updating this plugin.
+
+    ```bash
+    RAILS_ENV=production bin/rails full_text_search:synchronize
+    ```
+
+    * Attachments of news and versions weren't synchronized.
+
+  * If you use a Subversion repository, run the following after the above command.
+
+    ```bash
+    RAILS_ENV=production bin/rails full_text_search:repository:synchronize
+    ```
+
+    * Some files weren't synchronized correctly. For example, files in a repository with a sub path and files with XML special characters such as `&` in their names.
+
+    * Synchronization failed with a unique key violation in some cases.
+
+### Improvements
+
+  * Dropped support for Redmine 6.0.
+
+  * Dropped support for Ruby 3.2.
+
+  * Supported RedMica 4.2.
+
+  * Supported the "Files" search type.
+
+    * Files in the "Files" tab of Redmine were included in "Projects" of the search results. They are shown in "Files" now.
+
+  * Added an option to exclude extensions from text extraction in the plugin settings.
+
+    * It's useful to skip files that you don't need to search such as `zip` and `mp4`.
+
+  * Added retries of text extraction when the ChupaText server fails temporarily.
+
+    * On a network error such as a connection error or a timeout, the text extraction job is run up to 3 times in total, 5 minutes apart. A target is marked as an extraction error only when the last attempt fails.
+
+    * Text extracted right away, such as when an attachment is added or by `full_text_search:synchronize`, is also retried later in the background. `full_text_search:text:extract` doesn't retry.
+
+    * It's not retried with the inline adapter of Active Job.
+
+    * The retries are lost when the process exits with the async adapter of Active Job. The async adapter is the default in Redmine.
+
+      * This includes the end of rake tasks such as `full_text_search:synchronize`.
+
+      * Use a persistent queue adapter such as Solid Queue.
+
+  * Changed the result of text extraction failures.
+
+    * Previously, the text was empty on a ChupaText server failure. We couldn't distinguish it from a file whose text is really empty, so the target was treated as success. Now the target is marked as an extraction error.
+
+    * Broken files such as CSV, XML and ZIP are also marked as an extraction error. If a file in an archive is broken, the text of the whole archive isn't extracted.
+
+  * Lowered the priority of text extraction jobs enqueued by `full_text_search:synchronize`, `full_text_search:repository:synchronize` and `full_text_search:target:reload`.
+
+    * It isn't applied with `UPSERT=later`.
+
+  * Enqueued jobs for new records in bulk by `full_text_search:synchronize` with `UPSERT=later`.
+
+    * It's faster with a queue adapter that supports bulk enqueue such as Solid Queue.
+
+  * Improved the performance of updating and deleting search targets with partitioned PostgreSQL + PGroonga.
+
+  * Stopped blocking other threads while listing repository entries, and limited the memory used by the repository entry cache.
+
+  * Used Redmine's icons instead of Font Awesome.
+
+    * Font Awesome was removed from this plugin.
+
+### Fixed
+
+  * Fixed that attachments of projects and versions were shown without the `view_files` permission.
+
+  * Fixed that custom values of the project were included in the search results when searching in the project.
+
+  * Fixed that attachments of news and versions weren't synchronized by `full_text_search:synchronize`.
+
+  * Fixed an error when the same search was run again after a record was deleted with PostgreSQL + PGroonga.
+
+    * Groonga's search result cache is disabled for it.
+
+    * The cache is used only for the same search condition. Users search with various conditions. So disabling the cache should hardly affect performance.
+
+  * Fixed an error with a unique key violation when a directory was moved and a file under it was changed in the same commit in Subversion.
+
+  * Fixed an error when a record was deleted during `full_text_search:synchronize`.
+
+  * Fixed that `full_text_search:repository:synchronize` might delete search targets of a repository when listing files in the repository failed.
+
+  * Fixed synchronization of a Subversion repository with a sub path.
+
+    * Files outside the sub path are ignored.
+
+    * A repository URL with uppercase scheme or host is supported.
+
+  * Fixed Subversion repositories with special characters.
+
+    * File contents couldn't be read in a repository whose URL needs encoding such as spaces.
+
+    * The sub path couldn't be detected in a repository whose URL needs encoding.
+
+    * Files with XML special characters such as `&` in their names weren't synchronized.
+
+### Thanks
+
+  * Kuniharu AKAHANE
+
 ## 2.0.3 - 2026-10-13
 
 ### Notes
