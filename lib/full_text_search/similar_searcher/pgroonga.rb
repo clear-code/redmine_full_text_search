@@ -34,7 +34,7 @@ module FullTextSearch
               [row["issue_id"], row["_score"]]
             end.to_h
             logger.debug(r.records)
-            similar_issues = Issue.where(id: issue_scores.keys).all
+            similar_issues = Issue.visible(user).where(id: issue_scores.keys).all
             similar_issues.each do |s|
               s.similarity_score = issue_scores[s.id]
             end
