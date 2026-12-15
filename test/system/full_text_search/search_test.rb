@@ -51,8 +51,12 @@ module FullTextSearch
     def test_keep_search_target
       visit(search_url)
       click_on("search-target-wiki-pages")
+      # Wait for the wiki tab to be selected.
+      assert_selector("#search-target-wiki-pages.selected", wait: 5)
       fill_in("search-input", with: "cookbook")
       click_on("search-submit")
+      # Wait for the search result page of `cookbook`.
+      assert_current_path(/q=cookbook/, wait: 5)
       within("#search-result") do
         within("#search-result-content") do
           within("#search-source-types") do
