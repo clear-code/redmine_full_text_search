@@ -188,6 +188,11 @@ jobs:
               parallel_logical_select: Redmine::Database.postgresql? && FullTextSearch::Partition.parallel_logical_select_is_supported?,
             })'
       - name: Test
+        env:
+          # Rails 7.2 (Redmine 6.1) uses `-N` suffix for parallel test databases
+          # but `mroonga_query_expand()` doesn't work with `-` in database name.
+          # https://github.com/mroonga/mroonga/issues/1289
+          PARALLEL_WORKERS: ${{ (matrix.redmine-version == '6.1' && matrix.rdbms == 'MySQL') && '1' || '4' }}
         run: |
           cd ../redmine
           RAILS_ENV=test bin/rails redmine:plugins:test NAME=full_text_search

@@ -214,7 +214,9 @@ module FullTextSearch
       when "all"
         nil
       when "my_projects"
-        user.projects
+        # Convert to an array because it's an Active Record relation.
+        # Because the subsequent processing expects an Array.
+        user.projects.to_a
       when "subprojects"
         @project ? (@project.self_and_descendants.active.to_a) : nil
       else

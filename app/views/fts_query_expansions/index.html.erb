@@ -1,13 +1,10 @@
 <% content_for :header_tags do %>
   <%= javascript_include_tag "query_expansions", plugin: "full_text_search" %>
   <%= stylesheet_link_tag "query_expansions", plugin: "full_text_search" %>
-  <% fontawesome_prefix = "fontawesome-free-5.8.2-web" %>
-  <%= stylesheet_link_tag "#{fontawesome_prefix}/css/all.css",
-                          plugin: "full_text_search" %>
 <% end %>
 
 <div class="contextual">
-  <%= link_to(t("fts_query_expansions.new.title"),
+  <%= link_to(sprite_icon("add", t("fts_query_expansions.new.title")),
               new_fts_query_expansion_path,
               class: "icon icon-add") %>
 </div>
@@ -30,7 +27,7 @@
                             name: "query",
                             autocomplete: "off" %>
       <%= form.button type: "submit", id: "query-expansion-submit" do %>
-        <i class="fas fa-search"></i>
+        <%= sprite_icon("search") %>
       <% end %>
     </p>
   </fieldset>
@@ -90,7 +87,7 @@ observeIncrementalSearch("#query-expansion-input",
           <td><%= format_time(expansion.created_at) %></td>
           <td><%= format_time(expansion.updated_at) %></td>
           <td><%= link_to(l(:button_view), expansion) %></td>
-          <td><%= link_to(l(:button_edit),
+          <td><%= link_to(sprite_icon("edit", l(:button_edit)),
                           edit_fts_query_expansion_path(expansion),
                           class: "icon icon-edit") %></td>
           <td><%= delete_link(expansion) %></td>

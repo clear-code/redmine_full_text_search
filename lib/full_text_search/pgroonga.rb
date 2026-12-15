@@ -85,6 +85,10 @@ SELECT extversion FROM pg_extension WHERE extname = 'pgroonga';
         index_name = semantic ? SemanticIndex::INDEX_NAME : pgroonga_index_name
         arguments = []
         placeholders = []
+        # PGroonga doesn't update Groonga's database on DELETE.
+        # So Groonga's cache isn't expired on DELETE and a cached result
+        # may include deleted records.
+        command["cache"] = "no"
         command["shard_key"] = "registered_at" if Partition.partitioned?
         if Partition.partitioned? && Partition.parallel_logical_select_is_supported?
           # `pgroonga_tuple_is_alive()` isn't thread safe.
