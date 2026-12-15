@@ -328,6 +328,39 @@ module FullTextSearch
       end
     end
 
+    class ChangeTest < self
+      def test_visible
+        target = Target.create!(project_id: @project.id,
+                                source_id: Change.first.id,
+                                source_type_id: Type.change.id,
+                                title: "FTS: CHANGE",
+                                registered_at: Time.current)
+        parameters = {
+          q: "CHANGE",
+          limit: "-1",
+        }
+        assert_include(target.title,
+                       search(parameters).records.collect(&:title))
+      end
+
+      def test_invisible_without_browse_repository
+        target = Target.create!(project_id: @project.id,
+                                source_id: Change.first.id,
+                                source_type_id: Type.change.id,
+                                title: "FTS: CHANGE",
+                                registered_at: Time.current)
+        Role.find_each do |role|
+          role.remove_permission!(:browse_repository)
+        end
+        parameters = {
+          q: "CHANGE",
+          limit: "-1",
+        }
+        assert_not_include(target.title,
+                           search(parameters).records.collect(&:title))
+      end
+    end
+
     class ScopeTest < self
       def test_my_projects
         request = Request.new(scope: "my_projects")
