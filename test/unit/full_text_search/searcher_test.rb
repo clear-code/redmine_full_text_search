@@ -284,6 +284,12 @@ module FullTextSearch
                          attachment_records.collect(&:source_id))
     end
 
+    def test_scope_my_projects
+      request = Request.new(scope: "my_projects")
+      request.user = User.find(2)
+      assert_equal([1, 2, 5], request.target_project_ids.sort)
+    end
+
     def test_not_files
       issue_attachment = Attachment.generate!(container: Issue.find(1))
       project_attachment = Attachment.generate!(container: @project)
