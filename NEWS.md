@@ -84,6 +84,9 @@
 
 ### Fixed
 
+  * Fixed an error on the search page when a plugin registers a search type
+    after this plugin is loaded such as redmine_knowledgebase's "kb_articles".
+
   * Fixed that attachments of projects and versions were shown without the `view_files` permission.
 
   * Fixed that custom values of the project were included in the search results when searching in the project.
