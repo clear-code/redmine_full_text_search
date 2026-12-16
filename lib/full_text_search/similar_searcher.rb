@@ -13,17 +13,13 @@ module FullTextSearch
 
       module InstanceMethods
         def filter_condition(user = User.current, project_ids = [])
-          conditions = []
           target_ids = Project.allowed_to(user, :view_issues).pluck(:id)
           target_ids &= project_ids if project_ids.present?
-          if target_ids.present?
-            conditions << ("in_values(project_id, #{target_ids.join(',')})")
+          if target_ids.empty?
+            # Show nothing because there is no viewable project.
+            return "false"
           end
-          if conditions.empty?
-            "1==1"
-          else
-            build_condition("||", conditions)
-          end
+          "in_values(project_id, #{target_ids.join(',')})"
         end
 
         def similar_content
