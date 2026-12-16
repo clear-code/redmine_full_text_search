@@ -64,509 +64,523 @@ module FullTextSearch
                         }.merge(attributes))
     end
 
-    def test_open_issues
-      parameters = {
-        issues: "1",
-        limit: "-1",
-      }
-      all_issue_targets = search(parameters).records
-      open_issue_targets = search(parameters.merge(open_issues: "1")).records
-      diff_targets = all_issue_targets - open_issue_targets
-      assert_equal(@project.issues.open(false).order(:id).to_a,
-                   diff_targets.collect(&:source_record).sort_by(&:id))
-    end
-
-    def test_query_expansion
-      FtsQueryExpansion.create!(source: "press", destination: "press")
-      FtsQueryExpansion.create!(source: "press", destination: "print")
-      parameters = {
-        q: "press",
-      }
-      press_or_print_targets = search(parameters).records
-      print_issues = @project
-                       .issues
-                       .where("description LIKE '%print%'")
-                       .order(:id)
-                       .to_a
-      assert_equal(print_issues,
-                   press_or_print_targets.collect(&:source_record).sort_by(&:id))
-    end
-
-    def test_syntax_error_query
-      issue = Issue.generate!(description: "AAA aaa(zzz ZZZ")
-      parameters = {
-        q: "aaa(zzz",
-      }
-      targets = search(parameters).records
-      assert_equal([issue],
-                   targets.collect(&:source_record).sort_by(&:id))
-    end
-
-    def test_order_registered_time_desc
-      parameters = {
-        order_target: "registered_time",
-        order_type: "desc",
-        messages: "1",
-        attachments: "0",
-        limit: "-1"
-      }
-      targets = search(parameters).records
-      searched_messages = targets.collect(&:source_record)
-      ordered_messages = Message
-                           .visible(@user)
-                           .order(created_on: :desc)
-      assert_equal(ordered_messages, searched_messages)
-    end
-
-    def test_order_registered_time_asc
-      parameters = {
-        order_target: "registered_time",
-        order_type: "asc",
-        messages: "1",
-        attachments: "0",
-        limit: "-1"
-      }
-      targets = search(parameters).records
-      searched_messages = targets.collect(&:source_record)
-      ordered_messages = Message
-                           .visible(@user)
-                           .order(created_on: :asc)
-      assert_equal(ordered_messages, searched_messages)
-    end
-
-    def test_order_last_modified_time_desc
-      parameters = {
-        order_target: "last_modified_time",
-        order_type: "desc",
-        messages: "1",
-        attachments: "0",
-        limit: "-1"
-      }
-      targets = search(parameters).records
-      searched_messages = targets.collect(&:source_record)
-      ordered_messages = Message
-                           .visible(@user)
-                           .order(updated_on: :desc)
-      assert_equal(ordered_messages, searched_messages)
-    end
-
-    def test_order_last_modified_time_asc
-      parameters = {
-        order_target: "last_modified_time",
-        order_type: "asc",
-        messages: "1",
-        attachments: "0",
-        limit: "-1"
-      }
-      targets = search(parameters).records
-      searched_messages = targets.collect(&:source_record)
-      ordered_messages = Message
-                           .visible(@user)
-                           .order(updated_on: :asc)
-      assert_equal(ordered_messages, searched_messages)
-    end
-
-    def test_order_score_desc
-      Issue.destroy_all
-      issue_with_middle_score = Issue.generate!(description: "word word")
-      issue_with_low_score = Issue.generate!(description: "word")
-      issue_with_high_score = Issue.generate!(description: "word word word")
-      parameters = {
-        q: "word",
-        order_target: "score",
-        order_type: "desc",
-        issues: "1",
-        limit: "-1"
-      }
-      targets = search(parameters).records
-      searched_issues = targets.collect(&:source_record)
-      ordered_issues = [issue_with_high_score, issue_with_middle_score, issue_with_low_score]
-      assert_equal(ordered_issues, searched_issues)
-    end
-
-    def test_order_score_asc
-      Issue.destroy_all
-      issue_with_middle_score = Issue.generate!(description: "word word")
-      issue_with_high_score = Issue.generate!(description: "word word word")
-      issue_with_low_score = Issue.generate!(description: "word")
-      parameters = {
-        q: "word",
-        order_target: "score",
-        order_type: "asc",
-        issues: "1",
-        limit: "-1"
-      }
-      targets = search(parameters).records
-      searched_issues = targets.collect(&:source_record)
-      ordered_issues = [issue_with_low_score, issue_with_middle_score, issue_with_high_score]
-      assert_equal(ordered_issues, searched_issues)
-    end
-
-    def test_project_attachment_visible
-      attachment = Attachment.generate!(container: @project)
-      parameters = {
-        q: attachment.filename,
-        attachments: "1",
-        limit: "-1",
-      }
-      attachment_records = search(parameters).records.find_all do |record|
-        record.source_type_id == Type.attachment.id
+    class QueryTest < self
+      def test_open_issues
+        parameters = {
+          issues: "1",
+          limit: "-1",
+        }
+        all_issue_targets = search(parameters).records
+        open_issue_targets = search(parameters.merge(open_issues: "1")).records
+        diff_targets = all_issue_targets - open_issue_targets
+        assert_equal(@project.issues.open(false).order(:id).to_a,
+                     diff_targets.collect(&:source_record).sort_by(&:id))
       end
-      assert_include(attachment.id,
-                     attachment_records.collect(&:source_id))
+
+      def test_query_expansion
+        FtsQueryExpansion.create!(source: "press", destination: "press")
+        FtsQueryExpansion.create!(source: "press", destination: "print")
+        parameters = {
+          q: "press",
+        }
+        press_or_print_targets = search(parameters).records
+        print_issues = @project
+                         .issues
+                         .where("description LIKE '%print%'")
+                         .order(:id)
+                         .to_a
+        assert_equal(print_issues,
+                     press_or_print_targets.collect(&:source_record).sort_by(&:id))
+      end
+
+      def test_syntax_error_query
+        issue = Issue.generate!(description: "AAA aaa(zzz ZZZ")
+        parameters = {
+          q: "aaa(zzz",
+        }
+        targets = search(parameters).records
+        assert_equal([issue],
+                     targets.collect(&:source_record).sort_by(&:id))
+      end
     end
 
-    def test_project_attachment_invisible_without_view_files
-      attachment = Attachment.generate!(container: @project)
-      Role.find_each do |role|
-        role.remove_permission!(:view_files)
+    class OrderTest < self
+      def test_registered_time_desc
+        parameters = {
+          order_target: "registered_time",
+          order_type: "desc",
+          messages: "1",
+          attachments: "0",
+          limit: "-1"
+        }
+        targets = search(parameters).records
+        searched_messages = targets.collect(&:source_record)
+        ordered_messages = Message
+                             .visible(@user)
+                             .order(created_on: :desc)
+        assert_equal(ordered_messages, searched_messages)
       end
-      parameters = {
-        q: attachment.filename,
-        attachments: "1",
-        limit: "-1",
-      }
-      attachment_records = search(parameters).records.find_all do |record|
-        record.source_type_id == Type.attachment.id
+
+      def test_registered_time_asc
+        parameters = {
+          order_target: "registered_time",
+          order_type: "asc",
+          messages: "1",
+          attachments: "0",
+          limit: "-1"
+        }
+        targets = search(parameters).records
+        searched_messages = targets.collect(&:source_record)
+        ordered_messages = Message
+                             .visible(@user)
+                             .order(created_on: :asc)
+        assert_equal(ordered_messages, searched_messages)
       end
-      assert_not_include(attachment.id,
-                         attachment_records.collect(&:source_id))
+
+      def test_last_modified_time_desc
+        parameters = {
+          order_target: "last_modified_time",
+          order_type: "desc",
+          messages: "1",
+          attachments: "0",
+          limit: "-1"
+        }
+        targets = search(parameters).records
+        searched_messages = targets.collect(&:source_record)
+        ordered_messages = Message
+                             .visible(@user)
+                             .order(updated_on: :desc)
+        assert_equal(ordered_messages, searched_messages)
+      end
+
+      def test_last_modified_time_asc
+        parameters = {
+          order_target: "last_modified_time",
+          order_type: "asc",
+          messages: "1",
+          attachments: "0",
+          limit: "-1"
+        }
+        targets = search(parameters).records
+        searched_messages = targets.collect(&:source_record)
+        ordered_messages = Message
+                             .visible(@user)
+                             .order(updated_on: :asc)
+        assert_equal(ordered_messages, searched_messages)
+      end
+
+      def test_score_desc
+        Issue.destroy_all
+        issue_with_middle_score = Issue.generate!(description: "word word")
+        issue_with_low_score = Issue.generate!(description: "word")
+        issue_with_high_score = Issue.generate!(description: "word word word")
+        parameters = {
+          q: "word",
+          order_target: "score",
+          order_type: "desc",
+          issues: "1",
+          limit: "-1"
+        }
+        targets = search(parameters).records
+        searched_issues = targets.collect(&:source_record)
+        ordered_issues = [issue_with_high_score, issue_with_middle_score, issue_with_low_score]
+        assert_equal(ordered_issues, searched_issues)
+      end
+
+      def test_score_asc
+        Issue.destroy_all
+        issue_with_middle_score = Issue.generate!(description: "word word")
+        issue_with_high_score = Issue.generate!(description: "word word word")
+        issue_with_low_score = Issue.generate!(description: "word")
+        parameters = {
+          q: "word",
+          order_target: "score",
+          order_type: "asc",
+          issues: "1",
+          limit: "-1"
+        }
+        targets = search(parameters).records
+        searched_issues = targets.collect(&:source_record)
+        ordered_issues = [issue_with_low_score, issue_with_middle_score, issue_with_high_score]
+        assert_equal(ordered_issues, searched_issues)
+      end
     end
 
-    def test_version_attachment_visible
-      attachment = Attachment.generate!(container: @project.versions.first)
-      parameters = {
-        q: attachment.filename,
-        attachments: "1",
-        limit: "-1",
-      }
-      attachment_records = search(parameters).records.find_all do |record|
-        record.source_type_id == Type.attachment.id
+    class FileTest < self
+      def test_project_attachment_visible
+        attachment = Attachment.generate!(container: @project)
+        parameters = {
+          q: attachment.filename,
+          attachments: "1",
+          limit: "-1",
+        }
+        attachment_records = search(parameters).records.find_all do |record|
+          record.source_type_id == Type.attachment.id
+        end
+        assert_include(attachment.id,
+                       attachment_records.collect(&:source_id))
       end
-      assert_include(attachment.id,
-                     attachment_records.collect(&:source_id))
-    end
 
-    def test_version_attachment_invisible_without_view_files
-      attachment = Attachment.generate!(container: @project.versions.first)
-      Role.find_each do |role|
-        role.remove_permission!(:view_files)
+      def test_project_attachment_invisible_without_view_files
+        attachment = Attachment.generate!(container: @project)
+        Role.find_each do |role|
+          role.remove_permission!(:view_files)
+        end
+        parameters = {
+          q: attachment.filename,
+          attachments: "1",
+          limit: "-1",
+        }
+        attachment_records = search(parameters).records.find_all do |record|
+          record.source_type_id == Type.attachment.id
+        end
+        assert_not_include(attachment.id,
+                           attachment_records.collect(&:source_id))
       end
-      parameters = {
-        q: attachment.filename,
-        attachments: "1",
-        limit: "-1",
-      }
-      attachment_records = search(parameters).records.find_all do |record|
-        record.source_type_id == Type.attachment.id
-      end
-      assert_not_include(attachment.id,
-                         attachment_records.collect(&:source_id))
-    end
 
-    def test_files
-      issue_attachment = Attachment.generate!(container: Issue.find(1))
-      project_attachment = Attachment.generate!(container: @project)
-      version_attachment =
+      def test_version_attachment_visible
+        attachment = Attachment.generate!(container: @project.versions.first)
+        parameters = {
+          q: attachment.filename,
+          attachments: "1",
+          limit: "-1",
+        }
+        attachment_records = search(parameters).records.find_all do |record|
+          record.source_type_id == Type.attachment.id
+        end
+        assert_include(attachment.id,
+                       attachment_records.collect(&:source_id))
+      end
+
+      def test_version_attachment_invisible_without_view_files
+        attachment = Attachment.generate!(container: @project.versions.first)
+        Role.find_each do |role|
+          role.remove_permission!(:view_files)
+        end
+        parameters = {
+          q: attachment.filename,
+          attachments: "1",
+          limit: "-1",
+        }
+        attachment_records = search(parameters).records.find_all do |record|
+          record.source_type_id == Type.attachment.id
+        end
+        assert_not_include(attachment.id,
+                           attachment_records.collect(&:source_id))
+      end
+
+      def test_files
+        issue_attachment = Attachment.generate!(container: Issue.find(1))
+        project_attachment = Attachment.generate!(container: @project)
+        version_attachment =
+          Attachment.generate!(container: @project.versions.first)
+        parameters = {
+          files: "1",
+          limit: "-1",
+        }
+        attachment_records = search(parameters).records.find_all do |record|
+          record.source_type_id == Type.attachment.id
+        end
+        assert_include(project_attachment.id,
+                       attachment_records.collect(&:source_id))
+        assert_include(version_attachment.id,
+                       attachment_records.collect(&:source_id))
+        assert_not_include(issue_attachment.id,
+                           attachment_records.collect(&:source_id))
+      end
+
+      def test_not_files
+        issue_attachment = Attachment.generate!(container: Issue.find(1))
+        project_attachment = Attachment.generate!(container: @project)
+        version_attachment =
+          Attachment.generate!(container: @project.versions.first)
+        parameters = {
+          issues: "1",
+          attachments: "1",
+          limit: "-1",
+        }
+        attachment_records = search(parameters).records.find_all do |record|
+          record.source_type_id == Type.attachment.id
+        end
+        assert_include(issue_attachment.id,
+                       attachment_records.collect(&:source_id))
+        assert_not_include(project_attachment.id,
+                           attachment_records.collect(&:source_id))
+        assert_not_include(version_attachment.id,
+                           attachment_records.collect(&:source_id))
+      end
+
+      def test_files_drilldown
+        Attachment.generate!(container: @project)
         Attachment.generate!(container: @project.versions.first)
-      parameters = {
-        files: "1",
-        limit: "-1",
-      }
-      attachment_records = search(parameters).records.find_all do |record|
-        record.source_type_id == Type.attachment.id
+        parameters = {
+          issues: "1",
+          limit: "-1",
+        }
+        n_files =
+          Target
+            .where(project_id: @project.id,
+                   source_type_id: Type.attachment.id,
+                   container_type_id: [Type.project.id, Type.version.id])
+            .count
+        assert_equal(n_files,
+                     search(parameters).source_drilldown("files"))
       end
-      assert_include(project_attachment.id,
-                     attachment_records.collect(&:source_id))
-      assert_include(version_attachment.id,
-                     attachment_records.collect(&:source_id))
-      assert_not_include(issue_attachment.id,
-                         attachment_records.collect(&:source_id))
     end
 
-    def test_scope_my_projects
-      request = Request.new(scope: "my_projects")
-      request.user = User.find(2)
-      assert_equal([1, 2, 5], request.target_project_ids.sort)
-    end
-
-    def test_not_files
-      issue_attachment = Attachment.generate!(container: Issue.find(1))
-      project_attachment = Attachment.generate!(container: @project)
-      version_attachment =
-        Attachment.generate!(container: @project.versions.first)
-      parameters = {
-        issues: "1",
-        attachments: "1",
-        limit: "-1",
-      }
-      attachment_records = search(parameters).records.find_all do |record|
-        record.source_type_id == Type.attachment.id
+    class ScopeTest < self
+      def test_my_projects
+        request = Request.new(scope: "my_projects")
+        request.user = User.find(2)
+        assert_equal([1, 2, 5], request.target_project_ids.sort)
       end
-      assert_include(issue_attachment.id,
-                     attachment_records.collect(&:source_id))
-      assert_not_include(project_attachment.id,
-                         attachment_records.collect(&:source_id))
-      assert_not_include(version_attachment.id,
-                         attachment_records.collect(&:source_id))
     end
 
-    def test_files_drilldown
-      Attachment.generate!(container: @project)
-      Attachment.generate!(container: @project.versions.first)
-      parameters = {
-        issues: "1",
-        limit: "-1",
-      }
-      n_files =
-        Target
-          .where(project_id: @project.id,
-                 source_type_id: Type.attachment.id,
-                 container_type_id: [Type.project.id, Type.version.id])
-          .count
-      assert_equal(n_files,
-                   search(parameters).source_drilldown("files"))
-    end
-
-    def test_project_custom_value_invisible_in_project
-      custom_field = ProjectCustomField.generate!(searchable: true)
-      custom_value = custom_field.custom_values.create!(value: "FTS CUSTOM FIELD",
-                                                        customized: @project)
-      parameters = {
-        files: "1",
-        limit: "-1",
-      }
-      custom_value_records = search(parameters).records.find_all do |record|
-        record.source_type_id == Type.custom_value.id
+    class CustomFieldTest < self
+      def test_project_custom_value_invisible_in_project
+        custom_field = ProjectCustomField.generate!(searchable: true)
+        custom_value = custom_field.custom_values.create!(value: "FTS CUSTOM FIELD",
+                                                          customized: @project)
+        parameters = {
+          files: "1",
+          limit: "-1",
+        }
+        custom_value_records = search(parameters).records.find_all do |record|
+          record.source_type_id == Type.custom_value.id
+        end
+        assert_not_include(custom_value.id,
+                           custom_value_records.collect(&:source_id))
       end
-      assert_not_include(custom_value.id,
-                         custom_value_records.collect(&:source_id))
     end
 
-    def test_private_issue_invisible
-      issue = generate_private_issue(author: User.find(2))
-      parameters = {
-        issues: "1",
-        limit: "-1",
-      }
-      assert_not_include(issue.subject,
-                         search(parameters).records.collect(&:title))
-    end
+    class PrivateIssueTest < self
+      def test_invisible
+        issue = generate_private_issue(author: User.find(2))
+        parameters = {
+          issues: "1",
+          limit: "-1",
+        }
+        assert_not_include(issue.subject,
+                           search(parameters).records.collect(&:title))
+      end
 
-    def test_private_issue_invisible_by_anonymous_user
-      # Anonymous users cannot view issues they created themselves.
-      @user = User.anonymous
-      issue = generate_private_issue(author: @user)
-      parameters = {
-        issues: "1",
-        limit: "-1",
-      }
-      assert_not_include(issue.subject,
-                         search(parameters).records.collect(&:title))
-    end
+      def test_invisible_by_anonymous_user
+        # Anonymous users cannot view issues they created themselves.
+        @user = User.anonymous
+        issue = generate_private_issue(author: @user)
+        parameters = {
+          issues: "1",
+          limit: "-1",
+        }
+        assert_not_include(issue.subject,
+                           search(parameters).records.collect(&:title))
+      end
 
-    def test_private_issue_visible_by_author
-      issue = generate_private_issue(author: @user)
-      parameters = {
-        issues: "1",
-        limit: "-1",
-      }
-      assert_include(issue.subject,
-                     search(parameters).records.collect(&:title))
-    end
+      def test_visible_by_author
+        issue = generate_private_issue(author: @user)
+        parameters = {
+          issues: "1",
+          limit: "-1",
+        }
+        assert_include(issue.subject,
+                       search(parameters).records.collect(&:title))
+      end
 
-    def test_private_issue_visible_by_assigned_user
-      # An assignee must be a member of the project.
-      # Since `@user = User.find(4)` is not a member, use `User.find(3)` instead.
-      @user = User.find(3)
-      issue = generate_private_issue(author: User.find(2),
-                                     assigned_to: @user)
-      parameters = {
-        issues: "1",
-        limit: "-1",
-      }
-      assert_include(issue.subject,
-                     search(parameters).records.collect(&:title))
-    end
-
-    def test_private_issue_visible_by_assigned_group
-      # User.find(8) belongs to Group.find(11) and Group.find(11) is a member
-      # of Project.find(2).
-      @project = Project.find(2)
-      @user = User.find(8)
-      issue = nil
-      with_settings(:issue_group_assignment => "1") do
+      def test_visible_by_assigned_user
+        # An assignee must be a member of the project.
+        # Since `@user = User.find(4)` is not a member, use `User.find(3)` instead.
+        @user = User.find(3)
         issue = generate_private_issue(author: User.find(2),
-                                       assigned_to: Group.find(11))
+                                       assigned_to: @user)
+        parameters = {
+          issues: "1",
+          limit: "-1",
+        }
+        assert_include(issue.subject,
+                       search(parameters).records.collect(&:title))
       end
-      parameters = {
-        issues: "1",
-        limit: "-1",
-      }
-      assert_include(issue.subject,
-                     search(parameters).records.collect(&:title))
-    end
 
-    def test_private_issue_visible_by_all_issues_visibility_role
-      # Use `User.find(2)`, as `role.issues_visibility == "all"`.
-      @user = User.find(2)
-      issue = generate_private_issue(author: User.find(3))
-      parameters = {
-        issues: "1",
-        limit: "-1",
-      }
-      assert_include(issue.subject,
-                     search(parameters).records.collect(&:title))
-    end
-
-    def test_private_issue_attachment_invisible
-      issue = generate_private_issue(author: User.find(2))
-      attachment = Attachment.generate!(container: issue)
-      parameters = {
-        issues: "1",
-        attachments: "1",
-        limit: "-1",
-      }
-      attachment_records = search(parameters).records.find_all do |record|
-        record.source_type_id == Type.attachment.id
+      def test_visible_by_assigned_group
+        # User.find(8) belongs to Group.find(11) and Group.find(11) is a member
+        # of Project.find(2).
+        @project = Project.find(2)
+        @user = User.find(8)
+        issue = nil
+        with_settings(:issue_group_assignment => "1") do
+          issue = generate_private_issue(author: User.find(2),
+                                         assigned_to: Group.find(11))
+        end
+        parameters = {
+          issues: "1",
+          limit: "-1",
+        }
+        assert_include(issue.subject,
+                       search(parameters).records.collect(&:title))
       end
-      assert_not_include(attachment.id,
-                         attachment_records.collect(&:source_id))
-    end
 
-    def test_private_issue_attachment_visible_by_author
-      issue = generate_private_issue(author: @user)
-      attachment = Attachment.generate!(container: issue)
-      parameters = {
-        issues: "1",
-        attachments: "1",
-        limit: "-1",
-      }
-      attachment_records = search(parameters).records.find_all do |record|
-        record.source_type_id == Type.attachment.id
+      def test_visible_by_all_issues_visibility_role
+        # Use `User.find(2)`, as `role.issues_visibility == "all"`.
+        @user = User.find(2)
+        issue = generate_private_issue(author: User.find(3))
+        parameters = {
+          issues: "1",
+          limit: "-1",
+        }
+        assert_include(issue.subject,
+                       search(parameters).records.collect(&:title))
       end
-      assert_include(attachment.id,
-                     attachment_records.collect(&:source_id))
-    end
 
-    def test_private_issue_custom_value_invisible
-      issue = generate_private_issue(author: User.find(2))
-      custom_field = IssueCustomField.generate!(searchable: true)
-      custom_value = custom_field.custom_values.create!(value: "FTS CUSTOM FIELD",
-                                                        customized: issue)
-      parameters = {
-        issues: "1",
-        limit: "-1",
-      }
-      custom_value_records = search(parameters).records.find_all do |record|
-        record.source_type_id == Type.custom_value.id
+      def test_attachment_invisible
+        issue = generate_private_issue(author: User.find(2))
+        attachment = Attachment.generate!(container: issue)
+        parameters = {
+          issues: "1",
+          attachments: "1",
+          limit: "-1",
+        }
+        attachment_records = search(parameters).records.find_all do |record|
+          record.source_type_id == Type.attachment.id
+        end
+        assert_not_include(attachment.id,
+                           attachment_records.collect(&:source_id))
       end
-      assert_not_include(custom_value.id,
-                         custom_value_records.collect(&:source_id))
-    end
 
-    def test_private_issue_custom_value_visible_by_author
-      issue = generate_private_issue(author: @user)
-      custom_field = IssueCustomField.generate!(searchable: true)
-      custom_value = custom_field.custom_values.create!(value: "FTS CUSTOM FIELD",
-                                                        customized: issue)
-      parameters = {
-        issues: "1",
-        limit: "-1",
-      }
-      custom_value_records = search(parameters).records.find_all do |record|
-        record.source_type_id == Type.custom_value.id
+      def test_attachment_visible_by_author
+        issue = generate_private_issue(author: @user)
+        attachment = Attachment.generate!(container: issue)
+        parameters = {
+          issues: "1",
+          attachments: "1",
+          limit: "-1",
+        }
+        attachment_records = search(parameters).records.find_all do |record|
+          record.source_type_id == Type.attachment.id
+        end
+        assert_include(attachment.id,
+                       attachment_records.collect(&:source_id))
       end
-      assert_include(custom_value.id,
-                     custom_value_records.collect(&:source_id))
-    end
 
-    def test_private_issue_visible_by_admin
-      @user = User.find(1)
-      issue = generate_private_issue(author: User.find(3))
-      parameters = {
-        issues: "1",
-        limit: "-1",
-      }
-      assert_include(issue.subject,
-                     search(parameters).records.collect(&:title))
-    end
-
-    def test_private_note_invisible
-      journal = generate_private_note
-      parameters = {
-        issues: "1",
-        limit: "-1",
-      }
-      journal_records = search(parameters).records.find_all do |record|
-        record.source_type_id == Type.journal.id
+      def test_custom_value_invisible
+        issue = generate_private_issue(author: User.find(2))
+        custom_field = IssueCustomField.generate!(searchable: true)
+        custom_value = custom_field.custom_values.create!(value: "FTS CUSTOM FIELD",
+                                                          customized: issue)
+        parameters = {
+          issues: "1",
+          limit: "-1",
+        }
+        custom_value_records = search(parameters).records.find_all do |record|
+          record.source_type_id == Type.custom_value.id
+        end
+        assert_not_include(custom_value.id,
+                           custom_value_records.collect(&:source_id))
       end
-      assert_not_include(journal.id,
-                         journal_records.collect(&:source_id))
+
+      def test_custom_value_visible_by_author
+        issue = generate_private_issue(author: @user)
+        custom_field = IssueCustomField.generate!(searchable: true)
+        custom_value = custom_field.custom_values.create!(value: "FTS CUSTOM FIELD",
+                                                          customized: issue)
+        parameters = {
+          issues: "1",
+          limit: "-1",
+        }
+        custom_value_records = search(parameters).records.find_all do |record|
+          record.source_type_id == Type.custom_value.id
+        end
+        assert_include(custom_value.id,
+                       custom_value_records.collect(&:source_id))
+      end
+
+      def test_visible_by_admin
+        @user = User.find(1)
+        issue = generate_private_issue(author: User.find(3))
+        parameters = {
+          issues: "1",
+          limit: "-1",
+        }
+        assert_include(issue.subject,
+                       search(parameters).records.collect(&:title))
+      end
+
+      def test_journal_invisible
+        issue = generate_private_issue(author: User.find(2))
+        # A normal note (`private_notes = false`) on a private issue
+        journal = Journal.generate!(journalized: issue,
+                                    user: User.find(2),
+                                    notes: "FTS: NOTE")
+        parameters = {
+          issues: "1",
+          limit: "-1",
+        }
+        journal_records = search(parameters).records.find_all do |record|
+          record.source_type_id == Type.journal.id
+        end
+        assert_not_include(journal.id,
+                           journal_records.collect(&:source_id))
+      end
+
+      def test_journal_visible_by_all_issues_visibility_role
+        # Use `User.find(2)`, as `role.issues_visibility == "all"`.
+        @user = User.find(2)
+        issue = generate_private_issue(author: User.find(3))
+        journal = generate_private_note(journalized: issue,
+                                        user: User.find(3))
+        parameters = {
+          issues: "1",
+          limit: "-1",
+        }
+        journal_records = search(parameters).records.find_all do |record|
+          record.source_type_id == Type.journal.id
+        end
+        assert_include(journal.id,
+                       journal_records.collect(&:source_id))
+      end
     end
 
-    def test_private_note_visible_by_view_private_notes_permission
-      # Use `User.find(2)`.
-      # For users who have `view_private_notes`.
-      @user = User.find(2)
-      journal = generate_private_note(user: User.find(3))
-      parameters = {
-        issues: "1",
-        limit: "-1",
-      }
-      journal_records = search(parameters).records.find_all do |record|
-        record.source_type_id == Type.journal.id
+    class PrivateNoteTest < self
+      def test_invisible
+        journal = generate_private_note
+        parameters = {
+          issues: "1",
+          limit: "-1",
+        }
+        journal_records = search(parameters).records.find_all do |record|
+          record.source_type_id == Type.journal.id
+        end
+        assert_not_include(journal.id,
+                           journal_records.collect(&:source_id))
       end
-      assert_include(journal.id,
-                     journal_records.collect(&:source_id))
-    end
 
-    def test_private_note_visible_by_author
-      @user = User.find(3)
-      journal = generate_private_note(user: @user)
-      parameters = {
-        issues: "1",
-        limit: "-1",
-      }
-      journal_records = search(parameters).records.find_all do |record|
-        record.source_type_id == Type.journal.id
+      def test_visible_by_view_private_notes_permission
+        # Use `User.find(2)`.
+        # For users who have `view_private_notes`.
+        @user = User.find(2)
+        journal = generate_private_note(user: User.find(3))
+        parameters = {
+          issues: "1",
+          limit: "-1",
+        }
+        journal_records = search(parameters).records.find_all do |record|
+          record.source_type_id == Type.journal.id
+        end
+        assert_include(journal.id,
+                       journal_records.collect(&:source_id))
       end
-      assert_include(journal.id,
-                     journal_records.collect(&:source_id))
-    end
 
-    def test_private_issue_journal_invisible
-      issue = generate_private_issue(author: User.find(2))
-      # A normal note (`private_notes = false`) on a private issue
-      journal = Journal.generate!(journalized: issue,
-                                  user: User.find(2),
-                                  notes: "FTS: NOTE")
-      parameters = {
-        issues: "1",
-        limit: "-1",
-      }
-      journal_records = search(parameters).records.find_all do |record|
-        record.source_type_id == Type.journal.id
+      def test_visible_by_author
+        @user = User.find(3)
+        journal = generate_private_note(user: @user)
+        parameters = {
+          issues: "1",
+          limit: "-1",
+        }
+        journal_records = search(parameters).records.find_all do |record|
+          record.source_type_id == Type.journal.id
+        end
+        assert_include(journal.id,
+                       journal_records.collect(&:source_id))
       end
-      assert_not_include(journal.id,
-                         journal_records.collect(&:source_id))
-    end
-
-    def test_private_issue_journal_visible_by_all_issues_visibility_role
-      # Use `User.find(2)`, as `role.issues_visibility == "all"`.
-      @user = User.find(2)
-      issue = generate_private_issue(author: User.find(3))
-      journal = generate_private_note(journalized: issue,
-                                      user: User.find(3))
-      parameters = {
-        issues: "1",
-        limit: "-1",
-      }
-      journal_records = search(parameters).records.find_all do |record|
-        record.source_type_id == Type.journal.id
-      end
-      assert_include(journal.id,
-                     journal_records.collect(&:source_id))
     end
   end
 end
