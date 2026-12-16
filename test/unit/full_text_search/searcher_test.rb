@@ -353,6 +353,109 @@ module FullTextSearch
       end
     end
 
+    class OwnIssuesTest < self
+      def setup
+        super
+        # `User.find(3)` has only `Role.find(2)` in `Project.find(1)`.
+        # Update `Role.find(2)` so that it can view only own issues.
+        @user = User.find(3)
+        Role.find(2).update!(issues_visibility: "own")
+      end
+
+      def test_own_issue_visible
+        issue = Issue.generate!(project: @project,
+                                subject: "FTS: OWN ISSUE",
+                                author: @user)
+        parameters = {
+          issues: "1",
+          limit: "-1",
+        }
+        assert_include(issue.subject,
+                       search(parameters).records.collect(&:title))
+      end
+
+      def test_other_user_issue_invisible
+        issue = Issue.generate!(project: @project,
+                                subject: "FTS: OTHER'S ISSUE",
+                                author: User.find(2))
+        parameters = {
+          issues: "1",
+          limit: "-1",
+        }
+        assert_not_include(issue.subject,
+                           search(parameters).records.collect(&:title))
+      end
+
+      def test_own_issue_journal_visible
+        issue = Issue.generate!(project: @project,
+                                author: @user)
+        journal = Journal.generate!(journalized: issue,
+                                    user: User.find(2),
+                                    notes: "FTS: NOTE")
+        parameters = {
+          issues: "1",
+          limit: "-1",
+        }
+        journal_records = search(parameters).records.find_all do |record|
+          record.source_type_id == Type.journal.id
+        end
+        assert_include(journal.id,
+                       journal_records.collect(&:source_id))
+      end
+
+      def test_other_user_issue_journal_invisible
+        issue = Issue.generate!(project: @project,
+                                author: User.find(2))
+        # The user wrote this note but can't view its issue.
+        # For example, the assignee was changed after the user wrote it.
+        journal = Journal.generate!(journalized: issue,
+                                    user: @user,
+                                    notes: "FTS: NOTE")
+        parameters = {
+          issues: "1",
+          limit: "-1",
+        }
+        journal_records = search(parameters).records.find_all do |record|
+          record.source_type_id == Type.journal.id
+        end
+        assert_not_include(journal.id,
+                           journal_records.collect(&:source_id))
+      end
+
+      def test_other_user_issue_attachment_invisible
+        issue = Issue.generate!(project: @project,
+                                author: User.find(2))
+        attachment = Attachment.generate!(container: issue)
+        parameters = {
+          q: attachment.filename,
+          attachments: "1",
+          limit: "-1",
+        }
+        attachment_records = search(parameters).records.find_all do |record|
+          record.source_type_id == Type.attachment.id
+        end
+        assert_not_include(attachment.id,
+                           attachment_records.collect(&:source_id))
+      end
+
+      def test_other_user_issue_custom_value_invisible
+        issue = Issue.generate!(project: @project,
+                                author: User.find(2))
+        custom_field = IssueCustomField.generate!(searchable: true)
+        custom_value = custom_field.custom_values.create!(value: "FTS CUSTOM FIELD",
+                                                          customized: issue)
+        parameters = {
+          issues: "1",
+          limit: "-1",
+        }
+        custom_value_records = search(parameters).records.find_all do |record|
+          record.source_type_id == Type.custom_value.id
+        end
+        assert_not_include(custom_value.id,
+                           custom_value_records.collect(&:source_id))
+      end
+    end
+
     class PrivateIssueTest < self
       def test_invisible
         issue = generate_private_issue(author: User.find(2))

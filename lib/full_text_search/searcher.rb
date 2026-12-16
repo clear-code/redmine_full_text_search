@@ -238,6 +238,25 @@ module FullTextSearch
         "source_type_id != #{Type.attachment.id}))"
     end
 
+    def invisible_issue_condition
+      project_ids =
+        @request.only_own_issues_visible_project_ids & @request.target_project_ids
+      return nil if project_ids.empty?
+
+      issue_type_id = Type.issue.id
+      issue_condition = "source_type_id == #{issue_type_id}"
+      issue_related_condition = "container_type_id == #{issue_type_id}"
+      own_issue_ids = @request.own_issue_ids(project_ids).join(", ")
+      if own_issue_ids.present?
+        # Conditions to collect data other than the user's own issues.
+        issue_condition += " && !in_values(source_id, #{own_issue_ids})"
+        issue_related_condition +=
+          " && !in_values(container_id, #{own_issue_ids})"
+      end
+      "(in_values(project_id, #{project_ids.join(', ')}) && " +
+        "((#{issue_condition}) || (#{issue_related_condition})))"
+    end
+
     def files_condition
       # `files` are attachments of projects and versions.
       # They are in the `Files` tab.
@@ -347,6 +366,12 @@ module FullTextSearch
         sub_conditions << ")"
         conditions << "&!"
         conditions << sub_conditions.join(" ")
+      end
+
+      issue_condition = invisible_issue_condition
+      if issue_condition
+        conditions << "&!"
+        conditions << issue_condition
       end
 
       # Attachments of projects and versions require the `view_files` permission.
