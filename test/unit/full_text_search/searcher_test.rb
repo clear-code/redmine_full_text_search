@@ -329,6 +329,13 @@ module FullTextSearch
     end
 
     class ScopeTest < self
+      def test_bookmarks
+        request = Request.new(scope: "bookmarks")
+        # This user bookmarks projects 1 and 5.
+        request.user = User.find(1)
+        assert_equal([1, 5], request.target_project_ids.sort)
+      end
+
       def test_my_projects
         request = Request.new(scope: "my_projects")
         request.user = User.find(2)

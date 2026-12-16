@@ -219,7 +219,7 @@ module FullTextSearch
     private
     def compute_target_project
       case scope
-      when "all", "my_projects", "subprojects"
+      when "all", "bookmarks", "my_projects", "subprojects"
         nil
       else
         @project
@@ -230,6 +230,8 @@ module FullTextSearch
       case scope
       when "all"
         user.visible_project_ids
+      when "bookmarks"
+        user.bookmarked_project_ids & user.visible_project_ids
       when "my_projects"
         user.projects.ids & user.visible_project_ids
       when "subprojects"
