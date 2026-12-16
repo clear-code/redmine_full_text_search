@@ -118,5 +118,31 @@ module FullTextSearch
           .similar_issues(project_ids: [@project.id])
       assert_equal([], similar_issues)
     end
+
+    def test_private_issue_invisible
+      fts_engine_groonga =
+        perform_enqueued_jobs(only: FullTextSearch::UpdateIssueContentJob) do
+          Issue.generate!(
+            project: @project,
+            subject: "ぐるんが",
+            description: "高速に検索できます。 オープンソースです。")
+        end
+      perform_enqueued_jobs(only: FullTextSearch::UpdateIssueContentJob) do
+        Issue.generate!(
+          project: @project,
+          subject: "ぴーじーるんが",
+          description: "PostgreSQLに組み込んで高速に検索できます。 オープンソースです。",
+          is_private: true)
+      end
+
+      # `Role.find(2)` can't view private issues of other users.
+      user = User.find(3)
+      User.add_to_project(user, @project, Role.find(2))
+      similar_issues =
+        fts_engine_groonga.similar_issues(
+          user: user,
+          project_ids: [@project.id])
+      assert_equal([], similar_issues)
+    end
   end
 end
