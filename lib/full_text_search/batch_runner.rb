@@ -65,7 +65,8 @@ module FullTextSearch
             .set(priority: UpsertTargetJob.priority + RELOAD_PRIORITY_OFFSET)
             .perform_later(mapper_class.name, target.source_id)
         else
-          source_record = target.source_record
+          source_record = mapper_class.redmine_class.find_by(id: target.source_id)
+          next unless source_record
           mapper = mapper_class.redmine_mapper(source_record)
           mapper.upsert_fts_target(extract_text: options.extract_text,
                                    extract_text_priority_offset: RELOAD_PRIORITY_OFFSET)
