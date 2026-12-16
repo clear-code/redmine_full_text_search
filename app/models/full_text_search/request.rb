@@ -65,8 +65,8 @@ module FullTextSearch
       false
     end
 
-    def target_projects
-      @target_projects ||= compute_target_projects
+    def target_project
+      @target_project ||= compute_target_project
     end
 
     def target_project_ids
@@ -74,7 +74,7 @@ module FullTextSearch
     end
 
     def choose_one_project?
-      target_projects.is_a?(Project)
+      target_project.present?
     end
 
     def q
@@ -217,30 +217,27 @@ module FullTextSearch
     end
 
     private
-    def compute_target_projects
+    def compute_target_project
       case scope
-      when "all"
+      when "all", "my_projects", "subprojects"
         nil
-      when "my_projects"
-        # Convert to an array because it's an Active Record relation.
-        # Because the subsequent processing expects an Array.
-        user.projects.to_a
-      when "subprojects"
-        @project ? (@project.self_and_descendants.active.to_a) : nil
       else
         @project
       end
     end
 
     def compute_target_project_ids
-      projects = target_projects
-      case projects
-      when Array
-        target_projects.map(&:id) & user.visible_project_ids
-      when Project
-        [target_projects.id] & user.visible_project_ids
-      else
+      case scope
+      when "all"
         user.visible_project_ids
+      when "my_projects"
+        user.projects.ids & user.visible_project_ids
+      when "subprojects"
+        return user.visible_project_ids unless @project
+        @project.self_and_descendants.active.ids & user.visible_project_ids
+      else
+        return user.visible_project_ids unless @project
+        [@project.id] & user.visible_project_ids
       end
     end
 
@@ -268,10 +265,9 @@ module FullTextSearch
       types = compute_available_search_types
       return types unless choose_one_project?
 
-      project = target_projects
       types.delete("projects")
       types.select do |type|
-        user.allowed_to?(resolve_permission(type), project)
+        user.allowed_to?(resolve_permission(type), target_project)
       end
     end
 
