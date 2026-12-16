@@ -210,6 +210,21 @@ module FullTextSearch
       end
     end
 
+    def test_outdated_missing_record
+      issue = Issue.generate!
+      targets = Target.where(source_type_id: Type.issue.id,
+                             source_id: issue.id)
+      # Simulate that the issue is deleted after outdated targets are selected.
+      issue.delete
+      IssueMapper.stubs(:orphan_fts_targets).returns(Target.none)
+      IssueMapper.stubs(:outdated_fts_targets).returns(targets)
+
+      runner = BatchRunner.new
+      assert_no_difference("Target.count") do
+        runner.synchronize
+      end
+    end
+
     def test_outdated
       issue = Issue.generate!
       issue.reload

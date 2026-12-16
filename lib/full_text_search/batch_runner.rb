@@ -180,7 +180,9 @@ module FullTextSearch
         bar = bars["#{redmine_class.name}:Outdated"]
         bar.start
         bar.iterate(outdated_fts_targets.find_each) do |record|
-          mapper = mapper_class.redmine_mapper(record.source_record)
+          source_record = redmine_class.find_by(id: record.source_id)
+          next unless source_record
+          mapper = mapper_class.redmine_mapper(source_record)
           mapper.upsert_fts_target(extract_text: options.extract_text,
                                    extract_text_priority_offset: SYNCHRONIZE_PRIORITY_OFFSET)
         end
