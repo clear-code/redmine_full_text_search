@@ -40,6 +40,7 @@ module FullTextSearch
                        "container_type_id" => Type.issue.id,
                        "custom_field_id" => null_number,
                        "tag_ids" => [
+                         Tag.tracker(issue.tracker_id).id,
                          Tag.issue_status(issue.status_id).id,
                          Tag.user(issue.author_id).id,
                          Tag.extension("txt").id,
@@ -63,6 +64,7 @@ module FullTextSearch
                              source_type_id: Type.attachment.id)
       assert_equal([
                      [
+                       Tag.tracker(issue.tracker_id),
                        Tag.issue_status(issue.status_id),
                        Tag.user(issue.author_id),
                        Tag.user(issue.assigned_to_id),

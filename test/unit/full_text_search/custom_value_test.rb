@@ -35,6 +35,7 @@ module FullTextSearch
                        "container_id" => issue.id,
                        "container_type_id" => Type.issue.id,
                        "tag_ids" => [
+                         Tag.tracker(issue.tracker_id).id,
                          Tag.user(issue.author_id).id,
                        ],
                      },
@@ -53,6 +54,7 @@ module FullTextSearch
                              source_type_id: Type.custom_value.id)
       assert_equal([
                      [
+                       Tag.tracker(issue.tracker_id),
                        Tag.user(issue.author_id),
                        Tag.user(issue.assigned_to_id),
                      ].sort_by(&:id),

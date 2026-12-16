@@ -80,6 +80,7 @@ JOIN projects
         return if issue.nil?
         fts_target.project_id = issue.project_id
         fts_target.is_private = issue.is_private
+        tag_ids << Tag.tracker(issue.tracker_id).id if issue.tracker_id
         tag_ids << Tag.issue_status(issue.status_id).id
         tag_ids.concat(extract_tag_ids_from_issue(issue))
       when "Message"

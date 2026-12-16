@@ -57,7 +57,10 @@ JOIN projects
       when "Issue"
         fts_target.project_id = customized.project_id
         fts_target.is_private = customized.is_private
-        fts_target.tag_ids = extract_tag_ids_from_issue(customized)
+        tag_ids = []
+        tag_ids << Tag.tracker(customized.tracker_id).id if customized.tracker_id
+        tag_ids.concat(extract_tag_ids_from_issue(customized))
+        fts_target.tag_ids = tag_ids
       when "Project"
         fts_target.project_id = customized.id
       else
