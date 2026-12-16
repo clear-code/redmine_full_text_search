@@ -183,6 +183,29 @@ module FullTextSearch
       Project.where(condition).pluck(:id)
     end
 
+    def only_own_issues_visible_project_ids
+      return [] unless user.logged?
+      not_own_condition = Project.allowed_to_condition(user, :view_issues) do |role|
+        if role.issues_visibility == "own"
+          "1=0"
+        else
+          "1=1"
+        end
+      end
+      # Exclude projects where the user has a role other than "own".
+      # So only projects where the user has only "own" roles remain.
+      viewable_project_ids("issues") - Project.where(not_own_condition).pluck(:id)
+    end
+
+    def own_issue_ids(project_ids)
+      Issue
+        .where(project_id: project_ids)
+        .where("author_id = ? OR assigned_to_id IN (?)",
+               user.id,
+               [user.id] + user.groups.pluck(:id))
+        .pluck(:id)
+    end
+
     def private_notes_visible_project_ids
       Project.allowed_to(user, :view_private_notes).pluck(:id)
     end
