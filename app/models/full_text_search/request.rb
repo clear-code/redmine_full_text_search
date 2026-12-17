@@ -242,17 +242,18 @@ module FullTextSearch
     end
 
     def resolve_permission(type)
+      # See also the definitions of the permissions in Redmine:
+      # https://github.com/redmine/redmine/blob/7.0.4/lib/redmine/preparation.rb#L35-L167
       case type
       when "changes"
-        allow_type = "changesets"
+        :browse_repository
       when "journals"
-        allow_type = "issues"
+        :view_issues
       when "projects"
-        allow_type = "project"
+        :view_project
       else
-        allow_type = type
+        :"view_#{type}"
       end
-      :"view_#{allow_type}"
     end
 
     def compute_available_search_types
