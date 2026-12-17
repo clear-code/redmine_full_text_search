@@ -4,12 +4,6 @@ module FullTextSearch
   class BatchRunnerReloadTest < ActiveSupport::TestCase
     include SubversionRepositoryBuilder
 
-    fixtures :enabled_modules
-    fixtures :projects
-    fixtures :repositories
-    fixtures :users
-    fixtures :roles
-
     def setup
       Target.destroy_all
       @project = Project.find(3)

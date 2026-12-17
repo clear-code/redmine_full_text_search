@@ -4,9 +4,6 @@ module FullTextSearch
   class PartitionTest < ActiveSupport::TestCase
     include PrettyInspectable
 
-    fixtures :projects
-    fixtures :users
-
     def setup
       unless Partition.partitioned?
         skip("fts_targets isn't partitioned: #{Partition.requirements_message}")

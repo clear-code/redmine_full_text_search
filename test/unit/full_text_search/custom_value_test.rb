@@ -5,13 +5,6 @@ module FullTextSearch
     include PrettyInspectable
     include NullValues
 
-    fixtures :custom_fields
-    fixtures :custom_values
-    fixtures :enumerations
-    fixtures :issues
-    fixtures :projects
-    fixtures :users
-
     def test_save_issue
       issue = Issue.find(1)
       custom_field = IssueCustomField.generate!(searchable: true)

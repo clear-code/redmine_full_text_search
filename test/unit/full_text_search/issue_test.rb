@@ -5,17 +5,6 @@ module FullTextSearch
     include PrettyInspectable
     include NullValues
 
-    fixtures :custom_fields
-    fixtures :custom_fields_projects
-    fixtures :custom_fields_trackers
-    fixtures :custom_values
-    fixtures :enumerations
-    fixtures :issue_statuses
-    fixtures :projects
-    fixtures :projects_trackers
-    fixtures :trackers
-    fixtures :users
-
     def test_save
       issue = Issue.generate!
       issue.reload

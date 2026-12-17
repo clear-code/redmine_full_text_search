@@ -6,12 +6,6 @@ module FullTextSearch
     include NullValues
     include TimeValue
 
-    fixtures :enabled_modules
-    fixtures :projects
-    fixtures :repositories
-    fixtures :users
-    fixtures :roles
-
     def test_save
       changeset = Changeset.generate! do |generating_changeset|
         generating_changeset.comments = "Fix a memory leak\n\nThis is critical."

@@ -5,14 +5,6 @@ module FullTextSearch
     include PrettyInspectable
     include NullValues
 
-    fixtures :enumerations
-    fixtures :issue_statuses
-    fixtures :issues
-    fixtures :projects
-    fixtures :projects_trackers
-    fixtures :trackers
-    fixtures :users
-
     def test_save
       filename = "testfile.txt"
       file = uploaded_test_file(filename, "text/plain")
@@ -88,14 +80,6 @@ module FullTextSearch
 
   class AttachmentExtractTest < ActiveSupport::TestCase
     include PrettyInspectable
-
-    fixtures :enumerations
-    fixtures :issue_statuses
-    fixtures :issues
-    fixtures :projects
-    fixtures :projects_trackers
-    fixtures :trackers
-    fixtures :users
 
     def setup
       @server = nil
@@ -333,14 +317,6 @@ module FullTextSearch
   end
 
   class AttachmentExtractRetryTest < ActiveSupport::TestCase
-    fixtures :enumerations
-    fixtures :issue_statuses
-    fixtures :issues
-    fixtures :projects
-    fixtures :projects_trackers
-    fixtures :trackers
-    fixtures :users
-
     def with_unavailable_server
       dummy_server_settings = {
         plugin_full_text_search: {
