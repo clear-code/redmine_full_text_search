@@ -7,12 +7,6 @@ module FullTextSearch
     include SubversionRepositoryBuilder
     include TimeValue
 
-    fixtures :enabled_modules
-    fixtures :projects
-    fixtures :repositories
-    fixtures :users
-    fixtures :roles
-
     def setup
       @project = Project.find(3)
     end

@@ -5,14 +5,6 @@ module FullTextSearch
     include PrettyInspectable
     include NullValues
 
-    fixtures :enumerations
-    fixtures :issue_statuses
-    fixtures :issues
-    fixtures :projects
-    fixtures :projects_trackers
-    fixtures :trackers
-    fixtures :users
-
     def test_save
       journal = Journal.generate!(notes: "Hello!")
       journal.reload

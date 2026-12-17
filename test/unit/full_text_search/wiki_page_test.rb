@@ -2,10 +2,6 @@ require File.expand_path("../../../test_helper", __FILE__)
 
 module FullTextSearch
   class WikiPageMapperTest < ActiveSupport::TestCase
-    fixtures :projects
-    fixtures :wikis
-    fixtures :users
-
     def setup
       @wiki = Project.find(1).wiki
       @page = WikiPage.new(wiki: @wiki, title: "WikiPage")

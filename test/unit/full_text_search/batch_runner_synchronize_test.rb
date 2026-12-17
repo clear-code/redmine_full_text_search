@@ -5,31 +5,6 @@ module FullTextSearch
     include PrettyInspectable
     include SubversionRepositoryBuilder
 
-    fixtures :attachments
-    fixtures :boards
-    fixtures :changes
-    fixtures :changesets
-    fixtures :custom_fields
-    fixtures :custom_fields_projects
-    fixtures :custom_values
-    fixtures :documents
-    fixtures :enabled_modules
-    fixtures :enumerations
-    fixtures :issue_statuses
-    fixtures :issues
-    fixtures :journals
-    fixtures :messages
-    fixtures :news
-    fixtures :projects
-    fixtures :projects_trackers
-    fixtures :repositories
-    fixtures :roles
-    fixtures :trackers
-    fixtures :users
-    fixtures :versions
-    fixtures :wiki_pages
-    fixtures :wikis
-
     def setup
       Target.destroy_all
       runner = BatchRunner.new
@@ -494,18 +469,6 @@ module FullTextSearch
   class BatchRunnerSynchronizeTestLater < ActiveSupport::TestCase
     include ActiveJob::TestHelper
 
-    fixtures :attachments
-    fixtures :documents
-    fixtures :enabled_modules
-    fixtures :enumerations
-    fixtures :issue_statuses
-    fixtures :issues
-    fixtures :projects
-    fixtures :projects_trackers
-    fixtures :roles
-    fixtures :trackers
-    fixtures :users
-
     def queue_adapter_for_test
       ActiveJob::QueueAdapters::TestAdapter.new
     end
@@ -533,18 +496,6 @@ module FullTextSearch
 
   class BatchRunnerJobPriorityTest < ActiveSupport::TestCase
     include ActiveJob::TestHelper
-
-    fixtures :attachments
-    fixtures :documents
-    fixtures :enabled_modules
-    fixtures :enumerations
-    fixtures :issue_statuses
-    fixtures :issues
-    fixtures :projects
-    fixtures :projects_trackers
-    fixtures :roles
-    fixtures :trackers
-    fixtures :users
 
     def queue_adapter_for_test
       ActiveJob::QueueAdapters::TestAdapter.new

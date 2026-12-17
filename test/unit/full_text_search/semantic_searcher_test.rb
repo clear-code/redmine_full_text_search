@@ -4,9 +4,6 @@ module FullTextSearch
   class SemanticSearcherTest < ActiveSupport::TestCase
     include PrettyInspectable
 
-    fixtures :projects
-    fixtures :users
-
     def setup
       skip("Set SEMANTIC_SEARCH_TEST=1 to run semantic search tests") unless ENV["SEMANTIC_SEARCH_TEST"]
       skip("Semantic search requires PostgreSQL + PGroonga") unless Redmine::Database.postgresql?

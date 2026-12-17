@@ -6,12 +6,6 @@ module FullTextSearch
     include NullValues
     include TimeValue
 
-    fixtures :enabled_modules
-    fixtures :projects
-    fixtures :repositories
-    fixtures :users
-    fixtures :roles
-
     def setup
       unless Target.multiple_column_unique_key_update_is_supported?
         skip("Need Mroonga 9.05 or later")
