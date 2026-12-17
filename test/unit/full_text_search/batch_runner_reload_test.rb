@@ -15,6 +15,20 @@ module FullTextSearch
       @project = Project.find(3)
     end
 
+    def test_missing_record
+      issue = Issue.generate!(project: @project)
+      missing_issue = Issue.generate!(project: @project)
+      missing_issue.delete
+
+      runner = BatchRunner.new
+      runner.reload_fts_targets(project: @project, type: "issue")
+      targets = Target.where(source_type_id: Type.issue.id).order(:source_id)
+      # Reloading skips the missing record. It doesn't delete the target.
+      # Running `full_text_search:synchronize` deletes the remaining target.
+      assert_equal([issue.id, missing_issue.id],
+                   targets.pluck(:source_id))
+    end
+
     def test_reload_moved_directory
       Dir.mktmpdir do |dir|
         repository_url = build_move_directory_repository(dir)
