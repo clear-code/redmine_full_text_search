@@ -420,12 +420,6 @@ module FullTextSearch
         conditions << "source_type_id == #{Type.attachment.id}"
       end
 
-      custom_field_condition = invisible_custom_field_condition
-      if custom_field_condition
-        conditions << "&!"
-        conditions << custom_field_condition
-      end
-
       search_types = @request.target_search_types + @request.not_search_types
       search_types.each do |search_type|
         invisible_project_ids =
@@ -449,6 +443,7 @@ module FullTextSearch
       end
 
       invisible_conditions = [
+        invisible_custom_field_condition,
         invisible_issue_condition,
         invisible_tracker_condition(false),
         invisible_tracker_condition(true),
