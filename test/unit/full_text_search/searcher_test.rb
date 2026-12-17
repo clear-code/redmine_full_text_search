@@ -384,6 +384,49 @@ module FullTextSearch
         assert_not_include(custom_value.id,
                            custom_value_records.collect(&:source_id))
       end
+
+      def test_invisible_by_role_in_other_project
+        # The custom field is visible only to `Role.find(1)`.
+        #
+        # `User.find(3)` has only `Role.find(2)` in `Project.find(1)`.
+        # So the user can't view the custom field there.
+        @user = User.find(3)
+        # The user also has `Role.find(1)` in another project.
+        # But it's unrelated to `Project.find(1)`.
+        User.add_to_project(@user, Project.generate!, Role.find(1))
+        custom_field = IssueCustomField.generate!(searchable: true,
+                                                  visible: false,
+                                                  roles: [Role.find(1)])
+        custom_value = custom_field.custom_values.create!(value: "FTS CUSTOM FIELD",
+                                                          customized: Issue.find(1))
+        parameters = {
+          issues: "1",
+          limit: "-1",
+        }
+        custom_value_records = search(parameters).records.find_all do |record|
+          record.source_type_id == Type.custom_value.id
+        end
+        assert_not_include(custom_value.id,
+                           custom_value_records.collect(&:source_id))
+      end
+
+      def test_visible_by_role
+        @user = User.find(3)
+        custom_field = IssueCustomField.generate!(searchable: true,
+                                                  visible: false,
+                                                  roles: [Role.find(2)])
+        custom_value = custom_field.custom_values.create!(value: "FTS CUSTOM FIELD",
+                                                          customized: Issue.find(1))
+        parameters = {
+          issues: "1",
+          limit: "-1",
+        }
+        custom_value_records = search(parameters).records.find_all do |record|
+          record.source_type_id == Type.custom_value.id
+        end
+        assert_include(custom_value.id,
+                       custom_value_records.collect(&:source_id))
+      end
     end
 
     class OwnIssuesTest < self

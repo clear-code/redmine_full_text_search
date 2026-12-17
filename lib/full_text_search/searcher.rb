@@ -298,6 +298,57 @@ module FullTextSearch
       "(#{condition})"
     end
 
+    def invisible_custom_field_condition
+      user = @request.user
+      # Administrators can view all custom fields.
+      return nil if user.admin?
+      custom_fields = CustomField
+                        .where(searchable: true, visible: false)
+                        .includes(:roles)
+      return nil if custom_fields.empty?
+
+      project_ids_by_role_id = {}
+      if user.logged?
+        # Collect project IDs for each role that the user has.
+        Member
+          .where(user_id: user.id)
+          .joins(:member_roles)
+          .pluck("#{MemberRole.table_name}.role_id", :project_id)
+          .each do |role_id, project_id|
+            if project_ids_by_role_id[role_id]
+              project_ids_by_role_id[role_id] << project_id
+            else
+              project_ids_by_role_id[role_id] = [project_id]
+            end
+          end
+      end
+
+      target_project_ids = @request.target_project_ids
+      invisible_custom_field_ids = []
+      conditions = []
+      custom_fields.each do |custom_field|
+        # The IDs of the projects where the user can view the custom field.
+        visible_project_ids = custom_field.roles.flat_map do |role|
+          project_ids_by_role_id[role.id] || []
+        end
+        visible_project_ids = visible_project_ids.uniq & target_project_ids
+
+        if visible_project_ids.empty?
+          invisible_custom_field_ids << custom_field.id
+        else
+          conditions <<
+            "(custom_field_id == #{custom_field.id} && " +
+            "!in_values(project_id, #{visible_project_ids.join(', ')}))"
+        end
+      end
+      if invisible_custom_field_ids.present?
+        conditions <<
+          "in_values(custom_field_id, " +
+          "#{invisible_custom_field_ids.join(', ')})"
+      end
+      "(#{conditions.join(' || ')})"
+    end
+
     def files_condition
       # `files` are attachments of projects and versions.
       # They are in the `Files` tab.
@@ -315,7 +366,6 @@ module FullTextSearch
       project_ids = @request.target_project_ids
       return nil if project_ids.empty?
 
-      user = @request.user
       conditions = []
       conditions << "in_values(project_id, #{project_ids.join(', ')})"
       if @request.choose_one_project?
@@ -376,16 +426,10 @@ module FullTextSearch
         conditions << "source_type_id == #{Type.attachment.id}"
       end
 
-      not_target_custom_field_ids =
-        CustomField
-          .where(searchable: true)
-          .where.not(id: CustomField.visible(user))
-          .pluck(:id)
-      if not_target_custom_field_ids.present?
+      custom_field_condition = invisible_custom_field_condition
+      if custom_field_condition
         conditions << "&!"
-        conditions <<
-          "in_values(custom_field_id, " +
-          "#{not_target_custom_field_ids.join(', ')})"
+        conditions << custom_field_condition
       end
 
       @request.target_search_types.each do |search_type|
