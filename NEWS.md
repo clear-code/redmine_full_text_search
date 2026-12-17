@@ -1,5 +1,69 @@
 # Redmine FullTextSearch
 
+## 2.0.5 - 2026-12-18
+
+### Notes
+
+  * If you have a role that can view only issues of some trackers, run the following after updating this plugin.
+
+    ```bash
+    RAILS_ENV=production bin/rails full_text_search:target:reload TYPE=issue
+    ```
+
+    * Until it's done, attachments and custom field values of issues registered by older versions may not be shown in the search results for users with the role, even if the users can view them.
+
+    * Text of attachments isn't extracted again.
+
+### Improvements
+
+  * Supported filtering attachments and custom field values of issues by tracker in the search results.
+
+    * Run the command in Notes to filter existing data too.
+
+### Fixed
+
+  * Fixed that issues of other users were included in the search results even if the issues visibility of the role is "Issues created by or assigned to the user".
+
+    * Notes, attachments and custom field values of the issues were also included.
+
+    * Reported by Yuji Takada (MEGA WAVE INC.).
+
+  * Fixed that issues of all trackers were included in the search results even if the role can view only issues of some trackers.
+
+    * Notes, attachments and custom field values of the issues were also included.
+
+    * Reported by Yuji Takada (MEGA WAVE INC.).
+
+  * Fixed that values of a custom field visible only to specific roles were included in the search results in a project where the user doesn't have any of the roles, if the user has one of the roles in another project.
+
+    * Reported by Yuji Takada (MEGA WAVE INC.).
+
+  * Fixed that contents of files in repositories could be searched without the "Browse repository" permission.
+
+    * The "View changesets" permission was checked instead. Users who have only the "Browse repository" permission can search files now.
+
+  * Fixed that issues that the user can't view were shown in similar issues.
+
+    * Reported by Yuji Takada (MEGA WAVE INC.).
+
+  * Fixed that the number of search results shown in the tabs was wrong for types that aren't selected.
+
+    * The number included data that the user can't view. Only the number was wrong. The data wasn't included in the search results.
+
+    * The number didn't include private issues and private notes that the user can view.
+
+  * Fixed that the "My projects" and "My bookmarks" search scopes were ignored.
+
+    * All projects that the user can view were searched. With "My bookmarks" in a project, only the current project was searched.
+
+  * Fixed an error when a record was deleted while `full_text_search:synchronize` was updating existing targets.
+
+  * Fixed an error in `full_text_search:target:reload` when a target whose record was already deleted remained.
+
+### Thanks
+
+  * Yuji Takada (MEGA WAVE INC.)
+
 ## 2.0.4 - 2026-12-14
 
 ### Notes
