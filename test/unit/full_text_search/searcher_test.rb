@@ -489,6 +489,144 @@ module FullTextSearch
       end
     end
 
+    class TrackerPermissionTest < self
+      def setup
+        super
+        # `User.find(3)` has only `Role.find(2)` in `Project.find(1)`.
+        @user = User.find(3)
+        # Update `Role.find(2)` so that it can view only issues of
+        # `Tracker.find(1)`.
+        role = Role.find(2)
+        role.set_permission_trackers(:view_issues, [1])
+        role.save!
+      end
+
+      def search_source_ids(type, parameters={})
+        records = search({issues: "1", limit: "-1"}.merge(parameters)).records
+        records = records.find_all do |record|
+          record.source_type_id == type.id
+        end
+        records.collect(&:source_id)
+      end
+
+      def generate_issue(tracker, attributes={})
+        Issue.generate!({
+                          project: @project,
+                          tracker: tracker,
+                        }.merge(attributes))
+      end
+
+      def generate_custom_value(issue)
+        custom_field = IssueCustomField.generate!(searchable: true)
+        custom_field.custom_values.create!(value: "FTS CUSTOM FIELD",
+                                           customized: issue)
+      end
+
+      def test_issue_visible
+        issue = generate_issue(Tracker.find(1))
+        assert_include(issue.id, search_source_ids(Type.issue))
+      end
+
+      def test_issue_invisible
+        issue = generate_issue(Tracker.find(2))
+        assert_not_include(issue.id, search_source_ids(Type.issue))
+      end
+
+      def test_journal_visible
+        journal = Journal.generate!(journalized: generate_issue(Tracker.find(1)),
+                                    notes: "FTS: NOTE")
+        assert_include(journal.id, search_source_ids(Type.journal))
+      end
+
+      def test_journal_invisible
+        journal = Journal.generate!(journalized: generate_issue(Tracker.find(2)),
+                                    notes: "FTS: NOTE")
+        assert_not_include(journal.id, search_source_ids(Type.journal))
+      end
+
+      def test_attachment_visible
+        attachment = Attachment.generate!(container: generate_issue(Tracker.find(1)))
+        assert_include(attachment.id,
+                       search_source_ids(Type.attachment,
+                                         q: attachment.filename))
+      end
+
+      def test_attachment_invisible
+        attachment = Attachment.generate!(container: generate_issue(Tracker.find(2)))
+        assert_not_include(attachment.id,
+                           search_source_ids(Type.attachment,
+                                             q: attachment.filename))
+      end
+
+      def test_custom_value_visible
+        custom_value = generate_custom_value(generate_issue(Tracker.find(1)))
+        assert_include(custom_value.id, search_source_ids(Type.custom_value))
+      end
+
+      def test_custom_value_invisible
+        custom_value = generate_custom_value(generate_issue(Tracker.find(2)))
+        assert_not_include(custom_value.id,
+                           search_source_ids(Type.custom_value))
+      end
+
+      def test_only_own_issues_visible
+        Role.find(2).update!(issues_visibility: "own")
+        visible_issue = generate_issue(Tracker.find(1), author: @user)
+        invisible_issue = generate_issue(Tracker.find(2), author: @user)
+        source_ids = search_source_ids(Type.issue)
+        assert_include(visible_issue.id, source_ids)
+        assert_not_include(invisible_issue.id, source_ids)
+      end
+
+      def test_multiple_roles
+        # The user can also view their own issues of all trackers by `Role.find(1)`.
+        Role.find(1).update!(issues_visibility: "own")
+        Member.find_by(user_id: @user.id, project_id: @project.id).roles << Role.find(1)
+        # `Role.find(2)` can't view issues of `Tracker.find(2)`.
+        # But the user can view their own ones by `Role.find(1)`.
+        own_issue = generate_issue(Tracker.find(2), author: @user)
+        other_user_issue = generate_issue(Tracker.find(2), author: User.find(2))
+        assert_include(own_issue.id, search_source_ids(Type.issue))
+        assert_not_include(other_user_issue.id, search_source_ids(Type.issue))
+      end
+
+      def setup_roles_for_private_issue
+        # The user can view both public and private issues of only
+        # `Tracker.find(1)` by `Role.find(2)`.
+        role2 = Role.find(2)
+        role2.issues_visibility = "all"
+        role2.set_permission_trackers(:view_issues, [1])
+        role2.save!
+        # The user can also view issues of all trackers by `Role.find(1)`.
+        # But private issues created by other users are invisible.
+        role1 = Role.find(1)
+        role1.issues_visibility = "default"
+        role1.set_permission_trackers(:view_issues, :all)
+        role1.save!
+        Member.find_by(user_id: @user.id, project_id: @project.id).roles << role1
+      end
+
+      def test_multiple_roles_private_issue
+        setup_roles_for_private_issue
+        visible_issue = generate_issue(Tracker.find(1), is_private: true)
+        invisible_issue = generate_issue(Tracker.find(2), is_private: true)
+        assert_include(visible_issue.id, search_source_ids(Type.issue))
+        assert_not_include(invisible_issue.id, search_source_ids(Type.issue))
+      end
+
+      def test_multiple_roles_private_issue_journal
+        setup_roles_for_private_issue
+        visible_issue = generate_issue(Tracker.find(1), is_private: true)
+        visible_journal = Journal.generate!(journalized: visible_issue,
+                                            notes: "FTS: NOTE")
+        invisible_issue = generate_issue(Tracker.find(2), is_private: true)
+        invisible_journal = Journal.generate!(journalized: invisible_issue,
+                                              notes: "FTS: NOTE")
+        assert_include(visible_journal.id, search_source_ids(Type.journal))
+        assert_not_include(invisible_journal.id, search_source_ids(Type.journal))
+      end
+    end
+
     class PrivateIssueTest < self
       def test_invisible
         issue = generate_private_issue(author: User.find(2))

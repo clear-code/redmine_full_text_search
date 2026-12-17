@@ -238,23 +238,64 @@ module FullTextSearch
         "source_type_id != #{Type.attachment.id}))"
     end
 
+    def own_issue_condition(project_ids)
+      own_issue_ids = @request.own_issue_ids(project_ids).join(", ")
+      return "false" if own_issue_ids.empty?
+
+      issue_type_id = Type.issue.id
+      "(source_type_id == #{issue_type_id} && " +
+        "in_values(source_id, #{own_issue_ids})) || " +
+        "(container_type_id == #{issue_type_id} && " +
+        "in_values(container_id, #{own_issue_ids}))"
+    end
+
     def invisible_issue_condition
       project_ids =
         @request.only_own_issues_visible_project_ids & @request.target_project_ids
       return nil if project_ids.empty?
 
       issue_type_id = Type.issue.id
-      issue_condition = "source_type_id == #{issue_type_id}"
-      issue_related_condition = "container_type_id == #{issue_type_id}"
-      own_issue_ids = @request.own_issue_ids(project_ids).join(", ")
-      if own_issue_ids.present?
-        # Conditions to collect data other than the user's own issues.
-        issue_condition += " && !in_values(source_id, #{own_issue_ids})"
-        issue_related_condition +=
-          " && !in_values(container_id, #{own_issue_ids})"
-      end
       "(in_values(project_id, #{project_ids.join(', ')}) && " +
-        "((#{issue_condition}) || (#{issue_related_condition})))"
+        "(source_type_id == #{issue_type_id} || " +
+        "container_type_id == #{issue_type_id}) && " +
+        "!(#{own_issue_condition(project_ids)}))"
+    end
+
+    def invisible_tracker_condition(for_private)
+      project_ids =
+        @request.invisible_tracker_project_ids(for_private) &
+        @request.target_project_ids
+      return nil if project_ids.empty?
+
+      visible_conditions = [own_issue_condition(project_ids)]
+      Tracker.all.each do |tracker|
+        # Collect projects where each tracker is visible and build conditions.
+        ids = @request.tracker_visible_project_ids(tracker, for_private) & project_ids
+        next if ids.empty?
+        tag_condition =
+          build_tag_ids_bypass_condition([Tag.tracker(tracker.id).id]).first
+        visible_conditions <<
+          "(in_values(project_id, #{ids.join(', ')}) && #{tag_condition})"
+      end
+
+      # Issues that do not match the visible conditions are invisible.
+      issue_type_id = Type.issue.id
+      condition =
+        "in_values(project_id, #{project_ids.join(', ')}) && " +
+        "(source_type_id == #{issue_type_id} || " +
+        "container_type_id == #{issue_type_id}) && " +
+        "!(#{visible_conditions.join(' || ')})"
+
+      if for_private
+        # The following condition matches only data related to private issues.
+        # By adding it to `condition` (data of invisible trackers),
+        # only data related to private issues of invisible trackers is excluded.
+        condition +=
+          " && ((is_private == true && " +
+          "source_type_id != #{Type.journal.id}) || " +
+          "is_container_private == true)"
+      end
+      "(#{condition})"
     end
 
     def files_condition
@@ -368,10 +409,14 @@ module FullTextSearch
         conditions << sub_conditions.join(" ")
       end
 
-      issue_condition = invisible_issue_condition
-      if issue_condition
+      invisible_conditions = [
+        invisible_issue_condition,
+        invisible_tracker_condition(false),
+        invisible_tracker_condition(true),
+      ].compact
+      invisible_conditions.each do |condition|
         conditions << "&!"
-        conditions << issue_condition
+        conditions << condition
       end
 
       # Attachments of projects and versions require the `view_files` permission.

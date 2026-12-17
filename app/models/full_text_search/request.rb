@@ -197,8 +197,39 @@ module FullTextSearch
       viewable_project_ids("issues") - Project.where(not_own_condition).pluck(:id)
     end
 
+    def tracker_visible_project_ids(tracker, is_private)
+      condition = Project.allowed_to_condition(user, :view_issues) do |role|
+        # If others' issues aren't visible, `only_own_issues_visible_project_ids`
+        # is enough.
+        # So check whether others' issues are also visible.
+        if others_issues_visible?(role, is_private) and
+           role.permissions_tracker?(:view_issues, tracker)
+          "1=1"
+        else
+          "1=0"
+        end
+      end
+      Project.where(condition).pluck(:id)
+    end
+
+    def invisible_tracker_project_ids(is_private)
+      if is_private
+        # If private issues are visible, own issues are also visible.
+        # So don't exclude own issues.
+        project_ids = all_private_issues_visible_project_ids
+      else
+        # Projects where issues other than own issues are also visible.
+        project_ids =
+          viewable_project_ids("issues") - only_own_issues_visible_project_ids
+      end
+      # Remove projects where all trackers are visible.
+      # The rest have invisible trackers.
+      project_ids - tracker_visible_project_ids(nil, is_private)
+    end
+
     def own_issue_ids(project_ids)
       Issue
+        .visible(user)
         .where(project_id: project_ids)
         .where("author_id = ? OR assigned_to_id IN (?)",
                user.id,
@@ -329,6 +360,21 @@ module FullTextSearch
       return to_enum(__method__) unless block_given?
       (tags || []).each do |tag_id|
         yield(Tag.find(Integer(tag_id, 10)))
+      end
+    end
+
+    # This follows `Issue#visible?` in Redmine.
+    # https://github.com/redmine/redmine/blob/7.0.4/app/models/issue.rb#L180-L203
+    def others_issues_visible?(role, is_private)
+      return !is_private unless user.logged?
+
+      case role.issues_visibility
+      when "all"
+        true
+      when "default"
+        !is_private
+      else
+        false
       end
     end
   end
