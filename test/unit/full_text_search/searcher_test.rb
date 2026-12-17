@@ -104,6 +104,62 @@ module FullTextSearch
       end
     end
 
+    class CountTest < self
+      def count_by_type(parameters={issues: "1"})
+        request = Request.new({scope: "all"}.merge(parameters))
+        request.user = @user
+        result_set = Searcher.new(request).search
+        request.search_types.to_h do |type|
+          [type, result_set.source_drilldown(type)]
+        end
+      end
+
+      def test_all_visible
+        assert_equal({
+                       "issues" => 22,
+                       "news" => 2,
+                       "documents" => 6,
+                       "changesets" => 11,
+                       "wiki_pages" => 11,
+                       "messages" => 7,
+                       "projects" => 4,
+                       "changes" => 0,
+                       "files" => 4,
+                     },
+                     count_by_type)
+      end
+
+      def test_private_issue_visible
+        generate_private_issue(author: @user)
+        # The counts are the same regardless of the selected type.
+        assert_equal(count_by_type(issues: "1"), count_by_type(news: "1"))
+      end
+
+      def test_private_note_visible
+        generate_private_note(user: @user)
+        # The counts are the same regardless of the selected type.
+        assert_equal(count_by_type(issues: "1"), count_by_type(news: "1"))
+      end
+
+      def test_only_issues_visible
+        Role.find_each do |role|
+          role.update!(permissions: [:view_issues])
+        end
+        assert_equal({
+                       "issues" => 22,
+                       "news" => 0,
+                       "documents" => 0,
+                       "changesets" => 0,
+                       "wiki_pages" => 0,
+                       "messages" => 0,
+                       "projects" => 4, # Projects are always visible.
+                       "changes" => 0,
+                       "files" => 0,
+                     },
+                     count_by_type)
+      end
+    end
+
     class OrderTest < self
       def test_registered_time_desc
         parameters = {
