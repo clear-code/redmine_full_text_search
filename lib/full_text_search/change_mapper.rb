@@ -144,27 +144,46 @@ JOIN repositories
 
     def extract_text(retryable: false)
       changeset = @record.changeset
+      return if changeset.nil?
       repository = changeset.repository
       return if repository.nil?
-      entry = RepositoryEntry.new(repository,
-                                  @record.path,
-                                  changeset.identifier)
-      return unless entry.file?
 
       fts_target = find_fts_target
       return unless fts_target.persisted?
 
+      entry_path = @record.path
+      entry = RepositoryEntry.new(repository,
+                                  entry_path,
+                                  changeset.identifier)
+      if !entry.file? && fts_target.title.present? && fts_target.title.include?("@")
+        title_path, _, title_rev = fts_target.title.rpartition("@")
+        if !title_path.empty? && !title_rev.empty?
+          title_entry = RepositoryEntry.new(repository, title_path, title_rev)
+          if title_entry.file?
+            entry = title_entry
+            entry_path = title_path
+          elsif repository.is_a?(Repository::Subversion)
+            head_entry = RepositoryEntry.new(repository, title_path, "HEAD")
+            if head_entry.file?
+              entry = head_entry
+              entry_path = title_path
+            end
+          end
+        end
+      end
+      return unless entry.file?
+
       # TODO: Check property for content type
       content_type = nil
       metadata = [
-        ["path", @record.path],
+        ["path", entry_path],
         # ["content-type", content_type],
       ]
       content = run_text_extractor(fts_target,
                                    metadata,
                                    retryable: retryable) do |extractor|
         entry.cat do |input|
-          extractor.extract(Pathname(@record.path),
+          extractor.extract(Pathname(entry_path),
                             input,
                             content_type)
         end

@@ -604,5 +604,88 @@ module FullTextSearch
         )
       end
     end
+
+    def test_extract_text_sub_path_copied_directory
+      Dir.mktmpdir do |dir|
+        repo_path = File.join(dir, "repo")
+        wc_path = File.join(dir, "wc")
+        repo_url = "file://#{repo_path}"
+        system("svnadmin", "create", repo_path, exception: true)
+        system("svn", "checkout", "-q", repo_url, wc_path, exception: true)
+        FileUtils.mkdir_p(File.join(wc_path, "outside"))
+        File.write(File.join(wc_path, "outside", "note.txt"), "copied subpath text\n")
+        system("svn", "add", "-q", File.join(wc_path, "outside"), exception: true)
+        system("svn", "commit", "-q", "-m", "add outside file", wc_path, exception: true)
+        system("svn", "copy", "-q",
+               File.join(wc_path, "outside"),
+               File.join(wc_path, "sub"),
+               exception: true)
+        system("svn", "commit", "-q", "-m", "copy into sub_path", wc_path, exception: true)
+
+        repository = Repository::Subversion.create(:project => @project,
+                                                   :url => "#{repo_url}/sub")
+        repository.fetch_changesets
+
+        orig_change = Change.joins(:changeset)
+                            .where(changesets: {repository_id: repository.id},
+                                   path: "/outside/note.txt")
+                            .first
+        # Simulate a target indexed at the sub_path title while Change#path remains outside sub_path
+        unless orig_change
+          cs1 = repository.changesets.order(:id).first
+          orig_change = Change.create!(changeset: cs1, action: "A", path: "/outside/note.txt")
+        end
+        target = Target.find_or_initialize_by(source_id: orig_change.id,
+                                              source_type_id: Type.change.id)
+        target.assign_attributes(
+          project_id: @project.id,
+          container_id: repository.id,
+          container_type_id: Type.repository.id,
+          title: "/sub/note.txt@2",
+          content: nil,
+          tag_ids: [Tag.extension("txt").id, Tag.text_extraction_yet.id],
+          last_modified_at: orig_change.changeset.committed_on,
+          registered_at: orig_change.changeset.committed_on,
+        )
+        target.save!
+
+        ChangeMapper.redmine_mapper(orig_change).extract_text
+        target.reload
+        assert_includes(target.content.to_s, "copied subpath text")
+        assert_not_includes(target.tag_ids, Tag.text_extraction_yet.id)
+      end
+    end
+
+    def test_extract_text_percent_and_plus_filenames
+      Dir.mktmpdir do |dir|
+        repo_path = File.join(dir, "repo")
+        wc_path = File.join(dir, "wc")
+        repo_url = "file://#{repo_path}"
+        system("svnadmin", "create", repo_path, exception: true)
+        system("svn", "checkout", "-q", repo_url, wc_path, exception: true)
+        FileUtils.mkdir_p(File.join(wc_path, "docs"))
+        File.write(File.join(wc_path, "docs", "report%20v1.txt"), "percent encoded body\n")
+        File.write(File.join(wc_path, "docs", "a+b.txt"), "plus sign body\n")
+        system("svn", "add", "-q", File.join(wc_path, "docs"), exception: true)
+        system("svn", "commit", "-q", "-m", "add special filenames", wc_path, exception: true)
+
+        repository = Repository::Subversion.create(:project => @project,
+                                                   :url => repo_url)
+        repository.fetch_changesets
+
+        percent_change = Change.joins(:changeset)
+                               .find_by!(changesets: {repository_id: repository.id},
+                                         path: "/docs/report%20v1.txt")
+        plus_change = Change.joins(:changeset)
+                            .find_by!(changesets: {repository_id: repository.id},
+                                      path: "/docs/a+b.txt")
+        percent_target = Target.find_by!(source_id: percent_change.id,
+                                         source_type_id: Type.change.id)
+        plus_target = Target.find_by!(source_id: plus_change.id,
+                                      source_type_id: Type.change.id)
+        assert_includes(percent_target.content.to_s, "percent encoded body")
+        assert_includes(plus_target.content.to_s, "plus sign body")
+      end
+    end
   end
 end

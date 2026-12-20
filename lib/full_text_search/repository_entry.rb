@@ -1,3 +1,5 @@
+require "cgi"
+
 module FullTextSearch
   class RepositoryEntry
     attr_reader :path
@@ -56,7 +58,9 @@ module FullTextSearch
           @repository.entry(relative_path, @identifier)
         else
           entries = fetch_entries(search_path)
-          entries&.detect {|entry| entry.name == search_name}
+          entries&.detect do |entry|
+            entry.name == search_name || entry.name == CGI.unescapeURIComponent(search_name) || entry.name == CGI.unescape(search_name)
+          end
         end
       end
     end
