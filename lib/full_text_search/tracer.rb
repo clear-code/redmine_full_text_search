@@ -29,9 +29,9 @@ module FullTextSearch
     end
 
     def format_message(label, data, error)
-      message = "[full-text-search]#{@tag} #{label}"
+      message = +"[full-text-search]#{normalize_encoding(@tag)} #{normalize_encoding(label)}"
       data.each do |data_label, data_value|
-        message << ": #{data_label}: <#{data_value}>"
+        message << ": #{normalize_encoding(data_label)}: <#{normalize_encoding(data_value)}>"
       end
       elapsed_time = Time.now - @start_time
       message << ": elapsed time: <#{format_elapsed_time(elapsed_time)}>"
@@ -43,10 +43,29 @@ module FullTextSearch
           ": memory usage diff: <#{format_memory_usage(memory_usage_diff)}>"
       end
       if error
-        message << ": #{error.class}: #{error.message}\n"
-        message << error.backtrace.join("\n")
+        message << ": #{error.class}: #{normalize_encoding(error.message)}\n"
+        backtrace = Array(error.backtrace).collect do |line|
+          normalize_encoding(line)
+        end
+        message << backtrace.join("\n")
       end
       message
+    end
+
+    def normalize_encoding(text)
+      str = text.to_s
+      if str.encoding == Encoding::UTF_8 && str.valid_encoding?
+        str
+      elsif str.encoding == Encoding::ASCII_8BIT
+        str.encode(Encoding::UTF_8,
+                   Encoding::ASCII_8BIT,
+                   invalid: :replace,
+                   undef: :replace)
+      else
+        str.encode(Encoding::UTF_8,
+                   invalid: :replace,
+                   undef: :replace)
+      end
     end
 
     def format_elapsed_time(elapsed_time)
