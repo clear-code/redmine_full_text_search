@@ -5,14 +5,56 @@ module FullTextSearch
     include Rails.application.routes.url_helpers
     include ApplicationHelper
 
+    class << self
+      def cached_admin_user
+        return User.admin.first if defined?(Rails) && Rails.env.test?
+
+        conn = User.connection
+        schema = conn.respond_to?(:current_schema) ? conn.current_schema : nil
+        key = [conn.current_database, schema]
+        @admin_cache_mutex ||= Mutex.new
+        @admin_cache ||= {}
+        @admin_cache_mutex.synchronize do
+          return @admin_cache[key] if @admin_cache.key?(key)
+        end
+        admin = User.admin.first
+        return nil unless admin
+
+        @admin_cache_mutex.synchronize do
+          @admin_cache[key] = admin
+        end
+      end
+
+      def reset_cache!
+        @admin_cache_mutex ||= Mutex.new
+        @admin_cache_mutex.synchronize do
+          @admin_cache = {}
+        end
+        Thread.current[:full_text_search_markup_welcome_controller] = nil
+      end
+    end
+
     def initialize(project)
       @project = project
-      assign_controller(WelcomeController.new)
-      controller.request = ActionDispatch::Request.new({})
+      @controller_initialized = false
     end
 
     def parse(object, attribute, options={})
-      html = with_user(User.admin.first) do
+      if object.respond_to?(attribute) && object.public_send(attribute).blank?
+        return ["", []]
+      end
+
+      unless @controller_initialized
+        ctrl = (Thread.current[:full_text_search_markup_welcome_controller] ||= begin
+          c = WelcomeController.new
+          c.request = ActionDispatch::Request.new({})
+          c
+        end)
+        assign_controller(ctrl)
+        @controller_initialized = true
+      end
+
+      html = with_user(self.class.cached_admin_user) do
         textilizable(object, attribute, options)
       end
       return ["", []] unless html.present?
