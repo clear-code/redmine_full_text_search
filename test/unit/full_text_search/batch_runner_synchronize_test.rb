@@ -107,6 +107,25 @@ module FullTextSearch
       end
     end
 
+    def test_subversion_repository_replaced_directory
+      project = Project.find(3)
+      Dir.mktmpdir do |dir|
+        repository_url = build_replace_directory_with_move_repository(dir)
+        repository = Repository::Subversion.create(:project => project,
+                                                   :url => repository_url)
+        repository.fetch_changesets
+
+        c_target = Target.find_by(title: "/dir/c.txt@3")
+        assert_not_nil(c_target, "Expected /dir/c.txt@3 to be indexed")
+        runner = BatchRunner.new
+        assert_no_difference("Target.count") do
+          runner.synchronize(project: project)
+        end
+        assert_equal(c_target.id,
+                     Target.find_by(title: "/dir/c.txt@3").id)
+      end
+    end
+
     def test_subversion_repository_xml_special_character_file
       project = Project.find(3)
       Dir.mktmpdir do |dir|
