@@ -162,6 +162,9 @@ FOR VALUES FROM ('#{year}-01-01') TO ('#{year + 1}-01-01');
       end
 
       def move_default_records(year)
+        # A database created from schema.rb has the partitioned table but no
+        # child partitions, so the default partition doesn't exist.
+        return unless connection.data_source_exists?(default_partition_name)
         connection.execute(<<~SQL)
 WITH moved AS (
   DELETE FROM #{default_partition_name}

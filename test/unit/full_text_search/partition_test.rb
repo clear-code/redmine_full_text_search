@@ -54,6 +54,18 @@ SELECT source_id
       assert_equal(:covered, Partition.ensure_created(1970))
     end
 
+    def test_ensure_created_without_default_partition
+      connection.transaction(requires_new: true) do
+        if connection.data_source_exists?("fts_targets_default")
+          connection.execute("ALTER TABLE fts_targets DETACH PARTITION fts_targets_default")
+          connection.execute("DROP TABLE fts_targets_default")
+        end
+        assert_equal(:created, Partition.ensure_created(@future_year))
+        assert_equal(true, partition_exist?(@future_year))
+        raise ActiveRecord::Rollback
+      end
+    end
+
     def test_save_hook
       registered_at = Time.zone.local(@future_year, 10, 10)
       data = {
