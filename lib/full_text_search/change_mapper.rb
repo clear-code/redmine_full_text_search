@@ -121,14 +121,9 @@ JOIN repositories
         end
         fts_target ||= find_old_fts_targets.first
         fts_target ||= current_fts_target
-        fts_target.title = target_title
+        set_common_attributes(fts_target, @record.path, changeset)
         fts_target.source_id = @record.id
         fts_target.source_type_id = Type[@record.class].id
-        fts_target.container_id = repository.id
-        fts_target.container_type_id = Type.repository.id
-        fts_target.project_id = repository.project_id
-        fts_target.last_modified_at = changeset.committed_on
-        fts_target.registered_at = changeset.committed_on
         fts_target.tag_ids = extract_tag_ids_from_path(@record.path)
         if fts_target.changed?
           # Since the purpose of `replay` is to update the title when performing directory operations,
@@ -155,13 +150,7 @@ JOIN repositories
       fts_target = find_fts_target
       return if fts_target.persisted?
 
-      repository = changeset.repository
-      fts_target.title = "#{path}@#{changeset.identifier}"
-      fts_target.container_id = repository.id
-      fts_target.container_type_id = Type.repository.id
-      fts_target.project_id = repository.project_id
-      fts_target.last_modified_at = changeset.committed_on
-      fts_target.registered_at = changeset.committed_on
+      set_common_attributes(fts_target, path, changeset)
       fts_target.tag_ids = extract_tag_ids_from_path(path)
       prepare_text_extraction(fts_target)
       fts_target.save!
@@ -202,8 +191,14 @@ JOIN repositories
     end
 
     private
-    def target_title
-      "#{@record.path}@#{@record.changeset.identifier}"
+    def set_common_attributes(fts_target, path, changeset)
+      repository = changeset.repository
+      fts_target.title = "#{path}@#{changeset.identifier}"
+      fts_target.container_id = repository.id
+      fts_target.container_type_id = Type.repository.id
+      fts_target.project_id = repository.project_id
+      fts_target.last_modified_at = changeset.committed_on
+      fts_target.registered_at = changeset.committed_on
     end
 
     def directory_move_source?
@@ -358,12 +353,7 @@ JOIN repositories
         return
       end
 
-      fts_target.title = "#{new_path}@#{changeset.identifier}"
-      fts_target.container_id = repository.id
-      fts_target.container_type_id = Type.repository.id
-      fts_target.project_id = repository.project_id
-      fts_target.last_modified_at = changeset.committed_on
-      fts_target.registered_at = changeset.committed_on
+      set_common_attributes(fts_target, new_path, changeset)
       # Keep the text extraction tags. Otherwise a move that happens while
       # the extraction is still pending would drop `text_extraction_yet`
       # and the target would stay without its content forever.
