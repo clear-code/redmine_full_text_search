@@ -217,6 +217,16 @@ JOIN repositories
         .where(changesets: {id: (@record.changeset_id + 1)..Float::INFINITY})
     end
 
+    def find_previous_change(repository, path)
+      Change
+        .joins(changeset: :repository)
+        .where(repositories: {id: repository.id},
+               changesets: {id: -Float::INFINITY...@record.changeset_id},
+               path: path)
+        .order("changesets.id")
+        .last
+    end
+
     def each_entries(repository, path, identifier, &block)
       entries = repository.scm.entries(repository.relative_path(path), identifier)
       return unless entries
@@ -244,14 +254,7 @@ JOIN repositories
     def upsert_fts_target_for_moved_file(repository, changeset, new_path, from_path)
       # If `change` in `path` is a directory, there are no `change` operations on files.
       # Therefore, link the `change` from the previous version of the target file to `fts_target`.
-      from_change =
-        Change
-          .joins(changeset: :repository)
-          .where(repositories: {id: repository.id},
-                 changesets: {id: -Float::INFINITY...@record.changeset_id},
-                 path: from_path)
-          .order("changesets.id")
-          .last
+      from_change = find_previous_change(repository, from_path)
       fts_target =
         if from_change
           Target.find_by(source_id: from_change.id,
