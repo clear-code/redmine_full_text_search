@@ -267,6 +267,14 @@ module SubversionRepositoryBuilder
     repository_url
   end
 
+  def build_copy_directory_twice_repository(dir)
+    repository_url = build_copy_directory_repository(dir)
+    run_command("svn", "copy",
+                "#{repository_url}/copied", "#{repository_url}/recopied",
+                "-m", "Copy copied to recopied")
+    repository_url
+  end
+
   def build_copy_directory_and_change_files_repository(dir)
     repository_url = build_copy_directory_repository(dir)
     work_path = File.join(dir, "work")

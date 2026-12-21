@@ -255,6 +255,35 @@ JOIN repositories
         .last
     end
 
+    def find_original_change(repository, path, changeset_id)
+      changes =
+        Change
+          .joins(:changeset)
+          .where(changesets: {
+                   repository_id: repository.id,
+                   id: -Float::INFINITY...changeset_id,
+                 })
+
+      # If a directory is copied or moved, only the change of the directory is recorded.
+      # So we also check parent directories.
+      paths = [path]
+      until paths.last == "/"
+        paths << File.dirname(paths.last)
+      end
+      change =
+        changes
+          .where(path: path)
+          .or(changes.where(path: paths).where.not(from_path: nil))
+          .order("changesets.id", :path)
+          .last
+      return unless change
+      # This is the change of the file itself.
+      return change if change.path == path
+
+      from_path = change.from_path + path.delete_prefix(change.path)
+      find_original_change(repository, from_path, change.changeset_id)
+    end
+
     def each_entries(repository, path, identifier, &block)
       entries = repository.scm.entries(repository.relative_path(path), identifier)
       return unless entries
@@ -358,7 +387,7 @@ JOIN repositories
         # Redmine has changes from the repository root even if a sub path is registered.
         # We use the change of `from_path` as the source of `fts_target`.
         from_path = @record.from_path + path.delete_prefix(@record.path)
-        from_change = find_previous_change(repository, from_path)
+        from_change = find_original_change(repository, from_path, @record.changeset_id)
         next unless from_change
         mapper = @mapper.redmine_mapper(from_change)
         mapper.upsert_fts_target_for_outside_file(path, changeset, options)
