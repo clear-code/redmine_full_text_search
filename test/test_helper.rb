@@ -356,4 +356,15 @@ module SubversionRepositoryBuilder
                 "-m", "Add dir/a&b.txt")
     repository_url
   end
+
+  def build_percent_file_name_repository(dir)
+    repository_url = create_test_repository(dir)
+    path = File.join(dir, "a%20b.txt")
+    File.write(path, "FILE: a%20b.txt\n")
+    # "%" must be escaped as "%25" in URL.
+    run_command("svn", "import",
+                path, "#{repository_url}/dir/a%2520b.txt",
+                "-m", "Add dir/a%20b.txt")
+    repository_url
+  end
 end
