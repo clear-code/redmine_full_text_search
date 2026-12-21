@@ -267,6 +267,19 @@ module SubversionRepositoryBuilder
     repository_url
   end
 
+  def build_copy_directory_and_change_files_repository(dir)
+    repository_url = build_copy_directory_repository(dir)
+    work_path = File.join(dir, "work")
+    run_command("svn", "checkout", repository_url, work_path)
+    run_command("svn", "rm", File.join(work_path, "copied", "a.txt"))
+    File.write(File.join(work_path, "copied", "b.txt"),
+               "FILE: modified b.txt\n")
+    run_command("svn", "commit",
+                "-m", "Remove copied/a.txt and modify copied/b.txt",
+                work_path)
+    repository_url
+  end
+
   def build_move_directory_with_deleted_file_repository(dir)
     repository_url = create_test_repository(dir)
     # Checkout to perform both `move` and `rm` in the same commit.
