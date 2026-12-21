@@ -89,6 +89,24 @@ module FullTextSearch
       end
     end
 
+    def test_subversion_repository_deleted_directory
+      project = Project.find(3)
+      Dir.mktmpdir do |dir|
+        repository_url = build_delete_directory_repository(dir)
+        repository = Repository::Subversion.create(:project => project,
+                                                   :url => repository_url)
+        repository.fetch_changesets
+
+        runner = BatchRunner.new
+        runner.synchronize(project: project)
+        assert_equal([],
+                     Target
+                       .where(container_id: repository.id,
+                              container_type_id: Type.repository.id)
+                       .pluck(:title))
+      end
+    end
+
     def test_subversion_repository_xml_special_character_file
       project = Project.find(3)
       Dir.mktmpdir do |dir|
