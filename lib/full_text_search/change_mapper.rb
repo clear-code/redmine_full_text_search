@@ -146,25 +146,27 @@ JOIN repositories
       changeset = @record.changeset
       repository = changeset.repository
       return if repository.nil?
-      entry = RepositoryEntry.new(repository,
-                                  @record.path,
-                                  changeset.identifier)
-      return unless entry.file?
 
       fts_target = find_fts_target
       return unless fts_target.persisted?
 
+      # `fts_target.title` has the latest path, so we use it instead of `@record.path`.
+      # See `upsert_fts_target_for_moved_file`.
+      path, _, identifier = fts_target.title.rpartition("@")
+      entry = RepositoryEntry.new(repository, path, identifier)
+      return unless entry.file?
+
       # TODO: Check property for content type
       content_type = nil
       metadata = [
-        ["path", @record.path],
+        ["path", path],
         # ["content-type", content_type],
       ]
       content = run_text_extractor(fts_target,
                                    metadata,
                                    retryable: retryable) do |extractor|
         entry.cat do |input|
-          extractor.extract(Pathname(@record.path),
+          extractor.extract(Pathname(path),
                             input,
                             content_type)
         end
