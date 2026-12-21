@@ -245,6 +245,24 @@ JOIN repositories
         .where(changesets: {id: (@record.changeset_id + 1)..Float::INFINITY})
     end
 
+    def find_later_changes(repository, changeset, path)
+      changes =
+        Change
+          .joins(:changeset)
+          .where(changesets: {repository_id: repository.id})
+
+      # If a directory is deleted or moved, only the change of the directory is recorded.
+      # So we also check parent directories.
+      paths = [path]
+      until paths.last == "/"
+        paths << File.dirname(paths.last)
+      end
+      changes
+        .where(changesets: {id: changeset.id}, path: path)
+        .or(changes.where(changesets: {id: (changeset.id + 1)..Float::INFINITY},
+                          path: paths))
+    end
+
     def find_previous_change(repository, path)
       Change
         .joins(changeset: :repository)
@@ -357,32 +375,12 @@ JOIN repositories
       fts_target.save!
     end
 
-    def latest_change_for?(repository, changeset, path)
-      changes =
-        Change
-          .joins(:changeset)
-          .where(changesets: {repository_id: repository.id})
-      return false if changes.where(changesets: {id: changeset.id},
-                                    path: path).exists?
-
-      # If a directory is deleted or moved, only the change of the directory is recorded.
-      # So we also check parent directories.
-      paths = [path]
-      until paths.last == "/"
-        paths << File.dirname(paths.last)
-      end
-      not changes
-        .where(changesets: {id: (changeset.id + 1)..Float::INFINITY},
-               path: paths)
-        .exists?
-    end
-
     def upsert_fts_targets_for_outside_directory(repository, changeset, options)
       # `from_path` is out of the sub path, so we use `path`.
       each_entries(repository, @record.path, changeset.identifier) do |path|
         # This change may be processed again by synchronize. We check that the file isn't
         # changed after this change so that only the latest state is registered.
-        next unless latest_change_for?(repository, changeset, path)
+        next if find_later_changes(repository, changeset, path).exists?
 
         # Redmine has changes from the repository root even if a sub path is registered.
         # We use the change of `from_path` as the source of `fts_target`.
