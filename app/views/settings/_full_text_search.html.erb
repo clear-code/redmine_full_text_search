@@ -94,6 +94,27 @@
   </p>
 <% end %>
 
+<% if Redmine::Database.postgresql? %>
+  <section>
+    <h3>
+      <%= l(:label_full_text_search_postgresql_section) %>
+    </h3>
+
+    <div class="box">
+      <p><%= l(:text_full_text_search_postgresql_file_descriptor_limit_note) %></p>
+      <p><%= l(:text_full_text_search_postgresql_file_descriptor_limit_permanent_note) %></p>
+      <pre><code>sudo mkdir -p /etc/systemd/system/postgresql@18-main.service.d
+sudo tee /etc/systemd/system/postgresql@18-main.service.d/limits.conf &lt;&lt;'EOF'
+[Service]
+LimitNOFILE=524288
+EOF
+sudo systemctl daemon-reload
+sudo systemctl restart postgresql@18-main</code></pre>
+      <p><%= l(:text_full_text_search_postgresql_file_descriptor_limit_running_note) %></p>
+      <pre><code>sudo prlimit --pid &lt;postmaster-pid&gt; --nofile=524288:524288</code></pre>
+    </div>
+  </section>
+<% end %>
 
 <section>
   <h3>

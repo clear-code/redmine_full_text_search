@@ -18,6 +18,19 @@ en:
   label_full_text_search_server_url: ChupaText server URL
   label_full_text_search_n_workers: Number of workers for search
   text_full_text_search_n_workers_note: "0 or 1: no parallel search, 2 or more: the specified number, -1: the number of CPU cores"
+  label_full_text_search_postgresql_section: PostgreSQL
+  text_full_text_search_postgresql_file_descriptor_limit_note: >-
+    Creating the PGroonga index for the partitioned fts_targets table can open
+    more than 1024 files in a PostgreSQL backend. If a migration fails with
+    "pgroonga ... Too many open files", increase PostgreSQL's file descriptor
+    limit (RLIMIT_NOFILE) soft limit to 524288.
+  text_full_text_search_postgresql_file_descriptor_limit_permanent_note: >-
+    To apply the limit permanently with systemd (replace postgresql@18-main with
+    your PostgreSQL cluster's service name):
+  text_full_text_search_postgresql_file_descriptor_limit_running_note: >-
+    To apply the limit to a running server without restarting it, use prlimit
+    with the postmaster PID (the first line of postmaster.pid in the data
+    directory):
   label_full_text_search_enable_tracking: Enable tracking
   label_full_text_search_synchronization_section: Index Synchronization & Scheduling
   text_full_text_search_synchronization_note: Enqueues an asynchronous background job to synchronize all modified and missing records into PGroonga/Groonga.

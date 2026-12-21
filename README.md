@@ -17,6 +17,44 @@ If you're using PostgreSQL, you need PGroonga 2.2.0 or later.
 Mroonga and PGroonga uses Groonga as full text search engine. You need
 Groonga 9.0.3 or later.
 
+### PostgreSQL file descriptor limit
+
+Creating the PGroonga index for the partitioned `fts_targets` table can
+open more than 1024 files in a PostgreSQL backend. If PostgreSQL's
+`RLIMIT_NOFILE` soft limit is 1024, as with the usual systemd default,
+the migration fails with an error like:
+
+```text
+PG::SystemError: ERROR: pgroonga: failed to create column: <index>: system call error: Too many open files: failed to open file info path: <base/.../pgrn.00003AA>
+```
+
+Raise the soft limit for the PostgreSQL server process, for example to
+524288. With systemd, add a drop-in configuration for the cluster
+service and restart it:
+
+```console
+$ sudo mkdir -p /etc/systemd/system/postgresql@18-main.service.d
+$ sudo tee /etc/systemd/system/postgresql@18-main.service.d/limits.conf <<'EOF'
+[Service]
+LimitNOFILE=524288
+EOF
+$ sudo systemctl daemon-reload
+$ sudo systemctl restart postgresql@18-main
+```
+
+Replace `postgresql@18-main` with your PostgreSQL cluster's service name.
+
+To apply the limit to a running server without restarting it, run
+`prlimit` with the postmaster PID (the first line of `postmaster.pid` in
+the data directory):
+
+```console
+$ sudo prlimit --pid <postmaster-pid> --nofile=524288:524288
+```
+
+New connections inherit the raised limit, so the plugin migration can
+then be run again.
+
 ### Optional requirements
 
 * ChupaText server: Text extractor server.
