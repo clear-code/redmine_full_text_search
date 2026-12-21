@@ -99,6 +99,9 @@ JOIN repositories
         end
         return unless entry.file?
         return if find_newer_fts_targets.exists?
+        # `@record` is processed again by synchronize even if the file is
+        # already deleted in later revisions. We skip such a file.
+        return if parent_directory_deleted_later?(repository, changeset, @record.path)
 
         fts_target = nil
         current_fts_target = find_fts_target
@@ -246,21 +249,14 @@ JOIN repositories
     end
 
     def find_later_changes(repository, changeset, path)
-      changes =
-        Change
-          .joins(:changeset)
-          .where(changesets: {repository_id: repository.id})
-
-      # If a directory is deleted or moved, only the change of the directory is recorded.
-      # So we also check parent directories.
-      paths = [path]
-      until paths.last == "/"
-        paths << File.dirname(paths.last)
-      end
-      changes
-        .where(changesets: {id: changeset.id}, path: path)
-        .or(changes.where(changesets: {id: (changeset.id + 1)..Float::INFINITY},
-                          path: paths))
+      # Changes of the file in the changeset or later.
+      Change
+        .joins(:changeset)
+        .where(changesets: {
+            repository_id: repository.id,
+            id: changeset.id..Float::INFINITY,
+          },
+          path: path)
     end
 
     def find_previous_change(repository, path)
@@ -300,6 +296,38 @@ JOIN repositories
 
       from_path = change.from_path + path.delete_prefix(change.path)
       find_original_change(repository, from_path, change.changeset_id)
+    end
+
+    def parent_directory_deleted_later?(repository, changeset, path)
+      parent_paths = Pathname(path).ascend.drop(1).collect(&:to_s)
+      deleted_change =
+        Change
+          .joins(:changeset)
+          .where(changesets: {
+              repository_id: repository.id,
+              id: (changeset.id + 1)..Float::INFINITY,
+            },
+            path: parent_paths,
+            action: ["D", "R"])
+          .order("changesets.id")
+          .first
+      return false unless deleted_change
+
+      # We know that the directory doesn't exist by `deleted_change`.
+      # And if there is no move history, it's deleted.
+      # If there is `from_path`, we can judge that it's moved.
+      moved_change = Change.find_by(changeset_id: deleted_change.changeset_id,
+                                    from_path: deleted_change.path)
+      return true unless moved_change
+
+      # The file may be changed or deleted after the move.
+      moved_changeset = deleted_change.changeset
+      moved_path = moved_change.path + path.delete_prefix(deleted_change.path)
+      return true if find_later_changes(repository, moved_changeset, moved_path).exists?
+
+      # There is no change of the file in the moved path.
+      # So we check changes of its parent directories in the same way.
+      parent_directory_deleted_later?(repository, moved_changeset, moved_path)
     end
 
     def each_entries(repository, path, identifier, &block)
@@ -381,6 +409,7 @@ JOIN repositories
         # This change may be processed again by synchronize. We check that the file isn't
         # changed after this change so that only the latest state is registered.
         next if find_later_changes(repository, changeset, path).exists?
+        next if parent_directory_deleted_later?(repository, changeset, path)
 
         # Redmine has changes from the repository root even if a sub path is registered.
         # We use the change of `from_path` as the source of `fts_target`.
