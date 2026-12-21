@@ -5,9 +5,16 @@ module FullTextSearch
     ]
 
     class << self
-      @@extractors = {}
+      THREAD_VARIABLE_KEY = :full_text_search_extractor
+      private_constant :THREAD_VARIABLE_KEY
       def extractor
-        @@extractors[Thread.current.object_id] ||= build_extractor
+        thread = Thread.current
+        extractor = thread.thread_variable_get(THREAD_VARIABLE_KEY)
+        if extractor.nil?
+          extractor = build_extractor
+          thread.thread_variable_set(THREAD_VARIABLE_KEY, extractor)
+        end
+        extractor
       end
 
       def build_extractor
