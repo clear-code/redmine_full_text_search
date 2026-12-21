@@ -1,5 +1,18 @@
 module FullTextSearch
   class RepositoryEntry
+    class << self
+      def out_of_sub_path?(repository, path)
+        return false unless repository.is_a?(Repository::Subversion)
+        # Subversion can register a repository with a sub path such as
+        # `file:///repository/dir`. Redmine creates `Change` for all
+        # changed paths from the repository root, but only files under
+        # the registered path (`/dir`) are search targets in that case.
+        sub_path = repository.scm.sub_path
+        return false if sub_path.empty?
+        not (path == sub_path or path.start_with?("#{sub_path}/"))
+      end
+    end
+
     attr_reader :path
     def initialize(repository, path, identifier)
       @repository = repository
@@ -66,14 +79,7 @@ module FullTextSearch
     end
 
     def out_of_sub_path?
-      return false unless subversion?
-      # Subversion can register a repository with a sub path such as
-      # `file:///repository/dir`. Redmine creates `Change` for all
-      # changed paths from the repository root, but only files under
-      # the registered path (`/dir`) are search targets in that case.
-      sub_path = @repository.scm.sub_path
-      return false if sub_path.empty?
-      not (@path == sub_path or @path.start_with?("#{sub_path}/"))
+      self.class.out_of_sub_path?(@repository, @path)
     end
 
     @@cache_mutex = Mutex.new
