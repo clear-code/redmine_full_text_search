@@ -522,6 +522,38 @@ module FullTextSearch
       end
     end
 
+    def test_percent_encoded_file_name
+      Dir.mktmpdir do |dir|
+        repository_url = build_percent_file_name_repository(dir)
+        repository = Repository::Subversion.create(:project => @project,
+                                                   :url => repository_url)
+        repository.fetch_changesets
+
+        changeset = repository.changesets.find_by!(revision: "2")
+        change = changeset.filechanges.find_by!(path: "/dir/a%20b.txt")
+        target = Target.find_by(source_id: change.id,
+                                source_type_id: Type.change.id)
+        assert_equal(
+          {
+            "project_id" => @project.id,
+            "source_id" => change.id,
+            "source_type_id" => Type.change.id,
+            "last_modified_at" => changeset.committed_on,
+            "registered_at" => changeset.committed_on,
+            "container_id" => repository.id,
+            "container_type_id" => Type.repository.id,
+            "title" => "/dir/a%20b.txt@2",
+            "content" => "FILE: a%20b.txt\n",
+            "custom_field_id" => null_number,
+            "is_private" => null_boolean,
+            "is_container_private" => null_boolean,
+            "tag_ids" => [Tag.extension("txt").id],
+          },
+          target.attributes.except("id"),
+        )
+      end
+    end
+
     private
     # `UpsertTargetJob`s for the changes in the same commit may be
     # performed in any order.

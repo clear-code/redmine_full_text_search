@@ -56,7 +56,9 @@ module FullTextSearch
           @repository.entry(relative_path, @identifier)
         else
           entries = fetch_entries(search_path)
-          entries&.detect {|entry| entry.name == search_name}
+          entries&.detect do |entry|
+            File.basename(entry.path) == search_name
+          end
         end
       end
     end
