@@ -323,6 +323,7 @@ JOIN repositories
       # The file may be changed or deleted after the move.
       moved_changeset = deleted_change.changeset
       moved_path = moved_change.path + path.delete_prefix(deleted_change.path)
+      return true if moved_path == path
       return true if find_later_changes(repository, moved_changeset, moved_path).exists?
 
       # There is no change of the file in the moved path.
