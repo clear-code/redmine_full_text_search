@@ -80,6 +80,15 @@ JOIN repositories
 
           return unless @record.from_path
 
+          if RepositoryEntry.out_of_sub_path?(repository, @record.from_path)
+            # Files out of the sub path aren't search targets, so they don't have `fts_target`.
+            # We register the files in the directory here.
+            upsert_fts_targets_for_outside_directory(repository,
+                                                     changeset,
+                                                     options)
+            return
+          end
+
           # NOTE: We currently don't support copy, for the following reasons:
           # * It seems unlikely that someone would commit the exact same files with only a copy.
           # * It's hard to support given the data structure.
@@ -142,6 +151,23 @@ JOIN repositories
       end
     end
 
+    def upsert_fts_target_for_outside_file(path, changeset, options={})
+      fts_target = find_fts_target
+      return if fts_target.persisted?
+
+      repository = changeset.repository
+      fts_target.title = "#{path}@#{changeset.identifier}"
+      fts_target.container_id = repository.id
+      fts_target.container_type_id = Type.repository.id
+      fts_target.project_id = repository.project_id
+      fts_target.last_modified_at = changeset.committed_on
+      fts_target.registered_at = changeset.committed_on
+      fts_target.tag_ids = extract_tag_ids_from_path(path)
+      prepare_text_extraction(fts_target)
+      fts_target.save!
+      extract_content(fts_target, options)
+    end
+
     def extract_text(retryable: false)
       changeset = @record.changeset
       repository = changeset.repository
@@ -151,7 +177,7 @@ JOIN repositories
       return unless fts_target.persisted?
 
       # `fts_target.title` has the latest path, so we use it instead of `@record.path`.
-      # See `upsert_fts_target_for_moved_file`.
+      # See `upsert_fts_target_for_moved_file` and `upsert_fts_target_for_outside_file`.
       path, _, identifier = fts_target.title.rpartition("@")
       entry = RepositoryEntry.new(repository, path, identifier)
       return unless entry.file?
@@ -300,6 +326,43 @@ JOIN repositories
 
       # Since the file's content should be the same, we don't re-fetch it
       fts_target.save!
+    end
+
+    def latest_change_for?(repository, changeset, path)
+      changes =
+        Change
+          .joins(:changeset)
+          .where(changesets: {repository_id: repository.id})
+      return false if changes.where(changesets: {id: changeset.id},
+                                    path: path).exists?
+
+      # If a directory is deleted or moved, only the change of the directory is recorded.
+      # So we also check parent directories.
+      paths = [path]
+      until paths.last == "/"
+        paths << File.dirname(paths.last)
+      end
+      not changes
+        .where(changesets: {id: (changeset.id + 1)..Float::INFINITY},
+               path: paths)
+        .exists?
+    end
+
+    def upsert_fts_targets_for_outside_directory(repository, changeset, options)
+      # `from_path` is out of the sub path, so we use `path`.
+      each_entries(repository, @record.path, changeset.identifier) do |path|
+        # This change may be processed again by synchronize. We check that the file isn't
+        # changed after this change so that only the latest state is registered.
+        next unless latest_change_for?(repository, changeset, path)
+
+        # Redmine has changes from the repository root even if a sub path is registered.
+        # We use the change of `from_path` as the source of `fts_target`.
+        from_path = @record.from_path + path.delete_prefix(@record.path)
+        from_change = find_previous_change(repository, from_path)
+        next unless from_change
+        mapper = @mapper.redmine_mapper(from_change)
+        mapper.upsert_fts_target_for_outside_file(path, changeset, options)
+      end
     end
   end
 
