@@ -28,10 +28,22 @@ module FullTextSearch
       0
     end
 
+    def to_utf8(value)
+      text = value.to_s
+      case text.encoding
+      when Encoding::UTF_8
+        text.scrub
+      when Encoding::ASCII_8BIT
+        text.dup.force_encoding(Encoding::UTF_8).scrub
+      else
+        text.encode(Encoding::UTF_8, invalid: :replace, undef: :replace)
+      end
+    end
+
     def format_message(label, data, error)
       message = "[full-text-search]#{@tag} #{label}"
       data.each do |data_label, data_value|
-        message << ": #{data_label}: <#{data_value}>"
+        message << ": #{data_label}: <#{to_utf8(data_value)}>"
       end
       elapsed_time = Time.now - @start_time
       message << ": elapsed time: <#{format_elapsed_time(elapsed_time)}>"
@@ -43,8 +55,8 @@ module FullTextSearch
           ": memory usage diff: <#{format_memory_usage(memory_usage_diff)}>"
       end
       if error
-        message << ": #{error.class}: #{error.message}\n"
-        message << error.backtrace.join("\n")
+        message << ": #{error.class}: #{to_utf8(error.message)}\n"
+        message << error.backtrace.collect {|line| to_utf8(line)}.join("\n")
       end
       message
     end
