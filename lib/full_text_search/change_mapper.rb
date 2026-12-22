@@ -75,7 +75,14 @@ JOIN repositories
             #
             # If delete is executed in `replay`, it may delete files added after this commit.
             # Therefore, `replay` does not perform the delete.
-            find_old_fts_targets(descendants: true).destroy_all
+            #
+            # `@record` is processed again without `replay` by synchronize.
+            # So we don't delete `fts_targets` that are already replaced.
+            revision = changeset.revision.to_i
+            find_old_fts_targets(descendants: true).find_each do |fts_target|
+              fts_target_revision = fts_target.title.rpartition("@").last.to_i
+              fts_target.destroy if fts_target_revision < revision
+            end
           end
 
           return unless @record.from_path
