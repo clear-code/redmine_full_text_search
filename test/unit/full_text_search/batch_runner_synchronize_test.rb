@@ -141,7 +141,7 @@ module FullTextSearch
                        "/dir/a.txt@1",
                        "/dir/b.txt@1",
                      ],
-                     Target.changes.pluck(:title).sort)
+                     Target.changes.where(container_id: repository.id).pluck(:title).sort)
       end
     end
 
@@ -158,6 +158,126 @@ module FullTextSearch
         assert_no_difference("Target.count") do
           runner.synchronize_repositories(project: project)
         end
+      end
+    end
+
+    def test_subversion_repository_subtree_split_and_memoized_lineage
+      project = Project.find(3)
+      Dir.mktmpdir do |dir|
+        repo_path = File.join(dir, "repo")
+        wc_path = File.join(dir, "wc")
+        repo_url = "file://#{repo_path}"
+        system("svnadmin", "create", repo_path, exception: true)
+        system("svn", "checkout", "-q", repo_url, wc_path, exception: true)
+        FileUtils.mkdir_p(File.join(wc_path, "trunk", "mod_a"))
+        FileUtils.mkdir_p(File.join(wc_path, "branches", "feat A&B"))
+        FileUtils.mkdir_p(File.join(wc_path, "tags", "v1"))
+        File.write(File.join(wc_path, "root.txt"), "root body\n")
+        File.write(File.join(wc_path, "trunk", "mod_a", "a&b.txt"), "trunk body\n")
+        File.write(File.join(wc_path, "branches", "feat A&B", "b.txt"), "branch body\n")
+        File.write(File.join(wc_path, "tags", "v1", "t.txt"), "tag body\n")
+        system("svn", "add", "-q",
+               File.join(wc_path, "root.txt"),
+               File.join(wc_path, "trunk"),
+               File.join(wc_path, "branches"),
+               File.join(wc_path, "tags"),
+               exception: true)
+        system("svn", "commit", "-q", "-m", "initial tree", wc_path, exception: true)
+        system("svn", "move", "-q",
+               File.join(wc_path, "trunk", "mod_a"),
+               File.join(wc_path, "trunk", "mod_renamed"),
+               exception: true)
+        system("svn", "commit", "-q", "-m", "move mod_a", wc_path, exception: true)
+
+        repository = Repository::Subversion.create(:project => project,
+                                                   :url => repo_url)
+        repository.fetch_changesets
+        Target.changes.destroy_all
+
+        runner = BatchRunner.new(parallel: 1, subtree_split_threshold: 0)
+        runner.synchronize_repositories(project: project)
+        assert_equal([
+                       "/branches/feat A&B/b.txt@1",
+                       "/root.txt@1",
+                       "/tags/v1/t.txt@1",
+                       "/trunk/mod_renamed/a&b.txt@2",
+                     ],
+                     Target.changes.pluck(:title).sort)
+      end
+    end
+
+    def test_trace_ops_by_ancestor_memoization_parity
+      runner = BatchRunner.new
+      moves_by_dir = {
+        "/trunk/mod_v2" => [[20, "20", "/trunk/mod_v2", "/trunk/mod_v1", 19, Time.utc(2026, 1, 20), 0]],
+        "/trunk/mod_v1" => [[10, "10", "/trunk/mod_v1", "/trunk/mod_v0", 9, Time.utc(2026, 1, 10), 0]],
+      }
+      memo = {}
+      paths = [
+        "/trunk/mod_v2/sub/a.rb",
+        "/trunk/mod_v2/sub/b.rb",
+        "/trunk/mod_v2/sub/c.rb",
+        "/trunk/mod_v2/other/d.rb",
+        "/root.txt",
+      ]
+      paths.each do |p|
+        [5, 10, 15, 20, 25].each do |lrev|
+          expected = runner.send(:trace_ops_by_ancestor, p, lrev, moves_by_dir, 20, include_self: false, memo: nil)
+          actual = runner.send(:trace_ops_by_ancestor, p, lrev, moves_by_dir, 20, include_self: false, memo: memo)
+          if expected.nil?
+            assert_nil(actual, "Mismatch for path=#{p} lrev=#{lrev}")
+          else
+            assert_equal(expected, actual, "Mismatch for path=#{p} lrev=#{lrev}")
+          end
+        end
+      end
+      assert_equal(["/trunk/mod_v0/sub/a.rb", 20, "20", Time.utc(2026, 1, 20)],
+                   runner.send(:trace_ops_by_ancestor, "/trunk/mod_v2/sub/a.rb", 5, moves_by_dir, 20, include_self: false, memo: memo))
+    end
+
+
+    def test_subversion_repository_moved_dir_revision_parity
+      project = Project.find(3)
+      Dir.mktmpdir do |dir|
+        repo_path = File.join(dir, "repo")
+        wc_path = File.join(dir, "wc")
+        repo_url = "file://#{repo_path}"
+        system("svnadmin", "create", repo_path, exception: true)
+        system("svn", "checkout", "-q", repo_url, wc_path, exception: true)
+        FileUtils.mkdir_p(File.join(wc_path, "src_dir"))
+        File.write(File.join(wc_path, "src_dir", "item.txt"), "v1\n")
+        system("svn", "add", "-q", File.join(wc_path, "src_dir"), exception: true)
+        system("svn", "commit", "-q", "-m", "r1 add src_dir/item.txt", wc_path, exception: true)
+        system("svn", "move", "-q",
+               File.join(wc_path, "src_dir"),
+               File.join(wc_path, "dst_dir"),
+               exception: true)
+        system("svn", "commit", "-q", "-m", "r2 move src_dir -> dst_dir", wc_path, exception: true)
+        # Re-create src_dir/item.txt at a later revision (> move_rev) to verify
+        # dst_dir/item.txt resolves to the pre-move Change (r1), not r3.
+        FileUtils.mkdir_p(File.join(wc_path, "src_dir"))
+        File.write(File.join(wc_path, "src_dir", "item.txt"), "v3 new\n")
+        system("svn", "add", "-q", File.join(wc_path, "src_dir"), exception: true)
+        system("svn", "commit", "-q", "-m", "r3 recreate src_dir/item.txt", wc_path, exception: true)
+
+        repository = Repository::Subversion.create(:project => project,
+                                                   :url => repo_url)
+        repository.fetch_changesets
+        r1_change = Change.joins(:changeset)
+                          .find_by!(changesets: {repository_id: repository.id, revision: "1"},
+                                    path: "/src_dir/item.txt")
+        r3_change = Change.joins(:changeset)
+                          .find_by!(changesets: {repository_id: repository.id, revision: "3"},
+                                    path: "/src_dir/item.txt")
+
+        Target.changes.where(container_id: repository.id).destroy_all
+        runner = BatchRunner.new(parallel: 1, subtree_split_threshold: 0)
+        runner.synchronize_repositories(project: project)
+
+        r1_target = Target.find_by!(source_id: r1_change.id, source_type_id: Type.change.id)
+        r3_target = Target.find_by!(source_id: r3_change.id, source_type_id: Type.change.id)
+        assert_equal("/dst_dir/item.txt@2", r1_target.title)
+        assert_equal("/src_dir/item.txt@3", r3_target.title)
       end
     end
 
