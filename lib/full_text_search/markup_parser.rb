@@ -12,6 +12,8 @@ module FullTextSearch
     end
 
     def parse(object, attribute, options={})
+      return ["", []] if object.public_send(attribute).blank?
+
       html = with_user(User.admin.first) do
         textilizable(object, attribute, options)
       end
