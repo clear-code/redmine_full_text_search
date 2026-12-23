@@ -86,7 +86,9 @@ module FullTextSearch
 
     @@cache_mutex = Mutex.new
     @@cached_entries = {}
-    MAX_CACHED_ENTRIES = 20_000 # No reason.
+    # Entries are reused only while the same changeset is processed.
+    # So we don't need to keep many entries.
+    MAX_CACHED_ENTRIES = 100
     def fetch_entries(path)
       trace("Fetched entries") do
         cache_key = [@repository.id, path, @identifier]
