@@ -284,6 +284,23 @@ module FullTextSearch
                    ])
     end
 
+    def test_unreadable
+      file = uploaded_test_file("testfile.txt", "text/plain")
+      attachment = Attachment.generate!(file: file)
+      FileUtils.rm(attachment.diskfile)
+      mapper = AttachmentMapper.redmine_mapper(attachment)
+      mapper.upsert_fts_target
+      target = attachment.to_fts_target
+      assert_equal([
+                     "",
+                     [Tag.text_extraction_error.id],
+                   ],
+                   [
+                     target.content,
+                     target.tag_ids & Tag.text_extraction_ids,
+                   ])
+    end
+
     def test_server_url
       setup_server
       filename = "one-page.pdf"
