@@ -32,6 +32,7 @@ module FullTextSearch
       fts_target.last_modified_at = @record.updated_on
       fts_target.registered_at = @record.created_on
       fts_target.save!
+      return if options[:skip_associations]
 
       @record.journals.each do |journal|
         redmine_mapper = JournalMapper.redmine_mapper(journal)
