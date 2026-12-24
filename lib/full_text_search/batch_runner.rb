@@ -230,6 +230,14 @@ module FullTextSearch
       end
       existing_bar.finish
 
+      # Source IDs of targets whose text extraction is "yet" or "error".
+      # Targets whose text is already extracted don't have these tags.
+      need_extraction_source_ids = Set.new
+      Tag.text_extraction_ids.each do |tag_id|
+        source_ids = existing_targets.tagged(tag_id).pluck(:source_id)
+        need_extraction_source_ids.merge(source_ids)
+      end
+
       mapper_class = FullTextSearch::ChangeMapper
       unless repository.project.archived?
         list_bar = create_progress_bar("#{label}:List",
@@ -270,7 +278,11 @@ module FullTextSearch
             next
           end
 
-          existing_target_ids.delete(change.id)
+          if existing_target_ids.delete(change.id)
+            # The file is already registered.
+            # We upsert it again only when its text needs to be extracted.
+            next unless need_extraction_source_ids.include?(change.id)
+          end
           if options.upsert == :later
             UpsertTargetJob
               .set(priority: UpsertTargetJob.priority + SYNCHRONIZE_PRIORITY_OFFSET)
