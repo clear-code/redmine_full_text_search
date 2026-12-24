@@ -9,6 +9,8 @@ module FullTextSearch
 
       before_save :ensure_partition
 
+      scope :tagged, ->(tag_id) {where("? = ANY (tag_ids)", tag_id)}
+
       if Partition.partitioned?
         # `fts_targets` is partitioned by `registered_at`. This adds
         # `registered_at` to conditions of queries for a record such as
@@ -24,6 +26,11 @@ module FullTextSearch
       include Mroonga
       attribute :tag_ids,
                 MroongaIntegerArrayType.new(mroonga_vector_load_is_supported?)
+
+      scope :tagged, ->(tag_id) {
+        where("MATCH (tag_ids) AGAINST (? IN BOOLEAN MODE)", tag_id.to_s)
+      }
+
       unless mroonga_vector_load_is_supported?
         around_save :tag_ids_around_save
         private def tag_ids_around_save
