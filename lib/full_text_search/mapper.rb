@@ -103,6 +103,20 @@ module FullTextSearch
                    container_type_id: Type[@record].id).destroy_all
     end
 
+    def extract_content(fts_target, options)
+      case options[:extract_text] || :immediate
+      when :immediate
+        begin
+          extract_text(retryable: true)
+        rescue *TextExtractor::RETRYABLE_ERRORS
+          # `ExtractTextJob` retries later.
+          enqueue_extract_text_job(fts_target, options)
+        end
+      when :later
+        enqueue_extract_text_job(fts_target, options)
+      end
+    end
+
     private
     def fts_target_keys
       {
@@ -139,20 +153,6 @@ module FullTextSearch
         end
       end
       tag_ids
-    end
-
-    def extract_content(fts_target, options)
-      case options[:extract_text] || :immediate
-      when :immediate
-        begin
-          extract_text(retryable: true)
-        rescue *TextExtractor::RETRYABLE_ERRORS
-          # `ExtractTextJob` retries later.
-          enqueue_extract_text_job(fts_target, options)
-        end
-      when :later
-        enqueue_extract_text_job(fts_target, options)
-      end
     end
 
     def enqueue_extract_text_job(fts_target, options)
