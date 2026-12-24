@@ -49,6 +49,26 @@ module FullTextSearch
       target.reload
       assert_equal(content, target.content)
     end
+
+    def test_yet_only
+      targets = 2.times.collect do
+        file = uploaded_test_file("testfile.txt", "text/plain")
+        attachment = Attachment.generate!(file: file)
+        target = attachment.to_fts_target
+        target.update!(content: "")
+        target
+      end
+      yet_tag_id = Tag.text_extraction_yet.id
+      targets[0].update!(tag_ids: targets[0].tag_ids + [yet_tag_id])
+      runner = BatchRunner.new
+      runner.extract_text(yet_only: true)
+      assert_equal([
+                     "this is a text file for upload tests\n" +
+                     "with multiple lines\n",
+                     "",
+                   ],
+                   targets.collect {|target| target.reload.content})
+    end
   end
 
   class BatchRunnerExtractTextRetryTest < ActiveSupport::TestCase
