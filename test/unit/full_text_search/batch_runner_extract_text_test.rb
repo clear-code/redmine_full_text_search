@@ -14,6 +14,22 @@ module FullTextSearch
                    "with multiple lines\n",
                    target.content)
     end
+
+    def test_change
+      project = Project.find(3)
+      url = self.class.repository_path("git")
+      repository = Repository::Git.create(project: project, url: url)
+      repository.fetch_changesets
+      target = Target.where(source_type_id: Type.change.id)
+                 .where.not(content: "")
+                 .first
+      content = target.content
+      target.update!(content: "")
+      runner = BatchRunner.new
+      runner.extract_text(ids: [target.id])
+      target.reload
+      assert_equal(content, target.content)
+    end
   end
 
   class BatchRunnerExtractTextRetryTest < ActiveSupport::TestCase

@@ -93,12 +93,13 @@ module FullTextSearch
     end
 
     def extract_text(ids: nil)
-      attachments = Target.where(source_type_id: Type.attachment.id)
-      attachments = attachments.where(id: ids) if ids
+      targets = Target.where(source_type_id: [Type.attachment.id,
+                                              Type.change.id])
+      targets = targets.where(id: ids) if ids
       bar = create_progress_bar("Extract",
-                                total: attachments.count)
-      attachments.select(:id, :source_id, :source_type_id).find_each do |record|
-        record.mapper.redmine_mapper.extract_content(record, extract_text: :immediate)
+                                total: targets.count)
+      targets.select(:id, :source_id, :source_type_id).find_each do |target|
+        target.mapper.redmine_mapper.extract_content(target, extract_text: :immediate)
         bar.advance
       end
       bar.finish
