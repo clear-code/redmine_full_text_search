@@ -92,9 +92,13 @@ module FullTextSearch
       replay_change_directories_internal(options)
     end
 
-    def extract_text(ids: nil)
+    def extract_text(project: nil, ids: nil)
+      options = Options.new(project)
       targets = Target.where(source_type_id: [Type.attachment.id,
                                               Type.change.id])
+      if options.project
+        targets = targets.where(project_id: options.project.id)
+      end
       targets = targets.where(id: ids) if ids
       bar = create_progress_bar("Extract",
                                 total: targets.count)

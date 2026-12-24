@@ -15,6 +15,25 @@ module FullTextSearch
                    target.content)
     end
 
+    def test_project
+      targets = Project.where(id: [1, 2]).order(:id).collect do |project|
+        file = uploaded_test_file("testfile.txt", "text/plain")
+        issue = Issue.generate!(project: project)
+        attachment = Attachment.generate!(file: file, container: issue)
+        target = attachment.to_fts_target
+        target.update!(content: "")
+        target
+      end
+      runner = BatchRunner.new
+      runner.extract_text(project: Project.find(1))
+      assert_equal([
+                     "this is a text file for upload tests\n" +
+                     "with multiple lines\n",
+                     "",
+                   ],
+                   targets.collect {|target| target.reload.content})
+    end
+
     def test_change
       project = Project.find(3)
       url = self.class.repository_path("git")
