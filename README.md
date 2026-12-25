@@ -107,6 +107,34 @@ $ RAILS_ENV=production bin/rails full_text_search:synchronize
 ...
 ```
 
+### Extract text again
+
+Text of attachments and files in repositories is extracted when they
+are registered. You can extract it again by the
+`full_text_search:text:extract` task:
+
+```console
+$ cd redmine
+$ RAILS_ENV=production bin/rails full_text_search:text:extract
+```
+
+You can use the following options:
+
+* `PROJECT`
+  * The identifier of a project.
+  * Only text in the project is extracted.
+* `YET_ONLY=1`
+  * Only text that isn't extracted yet is extracted.
+* `ID`
+  * The ID of a record in `fts_targets`.
+  * Only text of the record is extracted.
+
+For example:
+
+```console
+$ RAILS_ENV=production bin/rails full_text_search:text:extract PROJECT=my-project YET_ONLY=1
+```
+
 ### Synchronize query expansion list
 
 This plugin supports query expansion. You can use this feature to
