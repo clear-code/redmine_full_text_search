@@ -64,6 +64,21 @@ module FullTextSearch
       end
     end
 
+    def test_subversion_repository_text_extraction_yet
+      project = Project.find(3)
+      url = self.class.subversion_repository_url
+      repository = Repository::Subversion.create(:project => project,
+                                                 :url => url)
+      repository.fetch_changesets
+      target = Target.changes.where.not(content: "").first
+      content = target.content
+      target.update!(content: "",
+                     tag_ids: target.tag_ids + [Tag.text_extraction_yet.id])
+      runner = BatchRunner.new
+      runner.synchronize_repositories(project: project)
+      assert_equal(content, target.reload.content)
+    end
+
     def test_subversion_repository_sub_path
       project = Project.find(3)
       url = "#{self.class.subversion_repository_url}/subversion_test"
