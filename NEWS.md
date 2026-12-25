@@ -1,5 +1,100 @@
 # Redmine FullTextSearch
 
+## 2.0.6 - 2026-12-25
+
+### Notes
+
+  * `full_text_search:text:extract` extracts text of files in repositories too.
+    It takes longer than before when no option is specified. See Improvements for details.
+
+  * If you use a Subversion repository, run the following after updating this plugin.
+
+    ```bash
+    RAILS_ENV=production bin/rails full_text_search:synchronize
+    RAILS_ENV=production bin/rails full_text_search:change:replay_directories
+    RAILS_ENV=production bin/rails full_text_search:repository:synchronize
+    ```
+
+    * Files in a directory copied or moved from out of the sub path weren't registered.
+
+    * Files with names such as `a%20b.txt` weren't registered.
+
+    * Files in a deleted directory might be registered again by `full_text_search:synchronize`.
+
+### Improvements
+
+  * Improved `full_text_search:text:extract`.
+
+    * Supported files in repositories. Previously, only text of attachments was extracted.
+
+    * Added the `PROJECT` option to extract only text in the project.
+
+    * Added the `YET_ONLY=1` option to extract only text that isn't extracted yet.
+
+      * Reported by Kuniharu AKAHANE.
+
+    * Added retries of text extraction when the ChupaText server fails temporarily.
+
+      * Previously, all targets were marked as an extraction error when the ChupaText server was unavailable.
+
+      * Now they are retried later in the background in the same way as `full_text_search:synchronize`.
+
+      * The retries are lost when the task exits with the async adapter of Active Job. Use a persistent queue adapter such as Solid Queue.
+
+    * Reduced memory usage.
+
+  * Marked attachments whose files can't be read as an extraction error.
+
+    * Previously, they kept waiting for extraction.
+
+    * Run `full_text_search:text:extract` with `YET_ONLY=1` to mark existing ones.
+
+  * `full_text_search:synchronize`: Improved the performance of registering issues.
+
+    * Notes of an issue were processed twice. The second one only wrote the same data again.
+
+    * Reported by Kuniharu AKAHANE.
+
+  * `full_text_search:repository:synchronize`: Improved the performance by skipping registered files.
+
+    * Files that are waiting for text extraction or failed it are still processed.
+
+    * Use `full_text_search:target:reload` if you want to update attributes such as titles of registered files. Use `full_text_search:text:extract` if you want to extract their text again.
+
+    * Reported by Kuniharu AKAHANE.
+
+  * Reduced memory usage of processing repositories.
+
+    * Reported by Kuniharu AKAHANE.
+
+  * Improved the performance of registering issues without description, notes without comment and wiki pages without text.
+
+    * Reported by Kuniharu AKAHANE.
+
+### Fixed
+
+  * Fixed that files in a directory copied or moved from out of the sub path weren't registered in Subversion.
+
+    * Reported by Kuniharu AKAHANE.
+
+  * Fixed that files with names such as `a%20b.txt` weren't registered in Subversion.
+
+    * Names that include `%` followed by two hexadecimal digits were affected.
+
+    * Reported by Kuniharu AKAHANE.
+
+  * Fixed that `full_text_search:synchronize` registered files in a deleted directory again in Subversion.
+
+  * Fixed that `full_text_search:synchronize` removed files in a directory that replaced another directory by move from the search targets in Subversion.
+
+  * Fixed that a text extraction job failed when an error for a file with a non-ASCII name was logged.
+
+    * Reported by Kuniharu AKAHANE.
+
+### Thanks
+
+  * Kuniharu AKAHANE
+
 ## 2.0.5 - 2026-12-18
 
 ### Notes
