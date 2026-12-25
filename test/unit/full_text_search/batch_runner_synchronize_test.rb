@@ -11,13 +11,26 @@ module FullTextSearch
       runner.synchronize
     end
 
-    def test_new
+    def test_new_issue
       issue = Issue.generate!
       target = Target.where(source_type_id: Type.issue.id,
                             source_id: issue.id).first
       target.destroy!
       runner = BatchRunner.new
       assert_difference("Target.count") do
+        runner.synchronize
+      end
+    end
+
+    def test_new_issue_with_journal
+      issue = Issue.generate!
+      journal = Journal.create!(journalized: issue,
+                                user: User.find(2),
+                                notes: "note")
+      issue.to_fts_target.destroy!
+      journal.to_fts_target.destroy!
+      runner = BatchRunner.new
+      assert_difference("Target.count", 2) do
         runner.synchronize
       end
     end
