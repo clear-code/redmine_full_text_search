@@ -165,8 +165,6 @@ module FullTextSearch
       user = @request.user
       # Only logged-in users can view private issues.
       return nil unless user.logged?
-      # Only relevant when issues are part of the search target.
-      return nil unless @request.target_search_types.include?("issues")
 
       sub_conditions = []
       # In a project, users with the `issues_visibility == "all"` role
@@ -196,8 +194,6 @@ module FullTextSearch
       user = @request.user
       # Only logged-in users can view private notes.
       return nil unless user.logged?
-      # Only relevant when issues are part of the search target.
-      return nil unless @request.target_search_types.include?("issues")
 
       sub_conditions = []
       # In a project, users with the `view_private_notes` permission
@@ -225,8 +221,6 @@ module FullTextSearch
 
       # Only logged-in users can view private issues.
       return nil unless @request.user.logged?
-      # Only relevant when issues are part of the search target.
-      return nil unless @request.target_search_types.include?("issues")
 
       # In a project, users with the `issues_visibility == "all"` role
       # can view private issues in that project.

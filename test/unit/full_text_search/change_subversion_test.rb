@@ -7,12 +7,6 @@ module FullTextSearch
     include SubversionRepositoryBuilder
     include TimeValue
 
-    fixtures :enabled_modules
-    fixtures :projects
-    fixtures :repositories
-    fixtures :users
-    fixtures :roles
-
     def setup
       @project = Project.find(3)
     end
@@ -525,6 +519,232 @@ module FullTextSearch
           a_target,
           b_target.attributes.except("id"),
         ])
+      end
+    end
+
+    def test_percent_encoded_file_name
+      Dir.mktmpdir do |dir|
+        repository_url = build_percent_file_name_repository(dir)
+        repository = Repository::Subversion.create(:project => @project,
+                                                   :url => repository_url)
+        repository.fetch_changesets
+
+        changeset = repository.changesets.find_by!(revision: "2")
+        change = changeset.filechanges.find_by!(path: "/dir/a%20b.txt")
+        target = Target.find_by(source_id: change.id,
+                                source_type_id: Type.change.id)
+        assert_equal(
+          {
+            "project_id" => @project.id,
+            "source_id" => change.id,
+            "source_type_id" => Type.change.id,
+            "last_modified_at" => changeset.committed_on,
+            "registered_at" => changeset.committed_on,
+            "container_id" => repository.id,
+            "container_type_id" => Type.repository.id,
+            "title" => "/dir/a%20b.txt@2",
+            "content" => "FILE: a%20b.txt\n",
+            "custom_field_id" => null_number,
+            "is_private" => null_boolean,
+            "is_container_private" => null_boolean,
+            "tag_ids" => [Tag.extension("txt").id],
+          },
+          target.attributes.except("id"),
+        )
+      end
+    end
+
+    def test_copy_outside_directory
+      Dir.mktmpdir do |dir|
+        repository_url = build_copy_directory_repository(dir)
+        repository = Repository::Subversion.create(:project => @project,
+                                                   :url => "#{repository_url}/copied")
+        repository.fetch_changesets
+
+        changeset = repository.changesets.find_by!(revision: "2")
+        original_a_change = Change.find_by!(path: "/dir/a.txt")
+        original_b_change = Change.find_by!(path: "/dir/b.txt")
+        a_target = Target.find_by(source_id: original_a_change.id,
+                                  source_type_id: Type.change.id)
+        b_target = Target.find_by(source_id: original_b_change.id,
+                                  source_type_id: Type.change.id)
+        assert_equal([
+          {
+            "project_id" => @project.id,
+            "source_id" => original_a_change.id,
+            "source_type_id" => Type.change.id,
+            "last_modified_at" => changeset.committed_on,
+            "registered_at" => changeset.committed_on,
+            "container_id" => repository.id,
+            "container_type_id" => Type.repository.id,
+            "title" => "/copied/a.txt@2",
+            "content" => "FILE: a.txt\n",
+            "custom_field_id" => null_number,
+            "is_private" => null_boolean,
+            "is_container_private" => null_boolean,
+            "tag_ids" => [Tag.extension("txt").id],
+          },
+          {
+            "project_id" => @project.id,
+            "source_id" => original_b_change.id,
+            "source_type_id" => Type.change.id,
+            "last_modified_at" => changeset.committed_on,
+            "registered_at" => changeset.committed_on,
+            "container_id" => repository.id,
+            "container_type_id" => Type.repository.id,
+            "title" => "/copied/b.txt@2",
+            "content" => "FILE: b.txt\n",
+            "custom_field_id" => null_number,
+            "is_private" => null_boolean,
+            "is_container_private" => null_boolean,
+            "tag_ids" => [Tag.extension("txt").id],
+          },
+        ],
+        [
+          a_target.attributes.except("id"),
+          b_target.attributes.except("id"),
+        ])
+      end
+    end
+
+    def test_move_outside_directory
+      Dir.mktmpdir do |dir|
+        repository_url = build_move_directory_repository(dir)
+        repository = Repository::Subversion.create(:project => @project,
+                                                   :url => "#{repository_url}/renamed")
+        repository.fetch_changesets
+
+        changeset = repository.changesets.find_by!(revision: "2")
+        original_a_change = Change.find_by!(path: "/dir/a.txt")
+        original_b_change = Change.find_by!(path: "/dir/b.txt")
+        a_target = Target.find_by(source_id: original_a_change.id,
+                                  source_type_id: Type.change.id)
+        b_target = Target.find_by(source_id: original_b_change.id,
+                                  source_type_id: Type.change.id)
+        assert_equal([
+          {
+            "project_id" => @project.id,
+            "source_id" => original_a_change.id,
+            "source_type_id" => Type.change.id,
+            "last_modified_at" => changeset.committed_on,
+            "registered_at" => changeset.committed_on,
+            "container_id" => repository.id,
+            "container_type_id" => Type.repository.id,
+            "title" => "/renamed/a.txt@2",
+            "content" => "FILE: a.txt\n",
+            "custom_field_id" => null_number,
+            "is_private" => null_boolean,
+            "is_container_private" => null_boolean,
+            "tag_ids" => [Tag.extension("txt").id],
+          },
+          {
+            "project_id" => @project.id,
+            "source_id" => original_b_change.id,
+            "source_type_id" => Type.change.id,
+            "last_modified_at" => changeset.committed_on,
+            "registered_at" => changeset.committed_on,
+            "container_id" => repository.id,
+            "container_type_id" => Type.repository.id,
+            "title" => "/renamed/b.txt@2",
+            "content" => "FILE: b.txt\n",
+            "custom_field_id" => null_number,
+            "is_private" => null_boolean,
+            "is_container_private" => null_boolean,
+            "tag_ids" => [Tag.extension("txt").id],
+          },
+        ],
+        [
+          a_target.attributes.except("id"),
+          b_target.attributes.except("id"),
+        ])
+      end
+    end
+
+    def test_copy_outside_directory_twice
+      Dir.mktmpdir do |dir|
+        repository_url = build_copy_directory_twice_repository(dir)
+        repository = Repository::Subversion.create(:project => @project,
+                                                   :url => "#{repository_url}/recopied")
+        repository.fetch_changesets
+
+        changeset = repository.changesets.find_by!(revision: "3")
+        original_a_change = Change.find_by!(path: "/dir/a.txt")
+        original_b_change = Change.find_by!(path: "/dir/b.txt")
+        a_target = Target.find_by(source_id: original_a_change.id,
+                                  source_type_id: Type.change.id)
+        b_target = Target.find_by(source_id: original_b_change.id,
+                                  source_type_id: Type.change.id)
+        assert_equal([
+          {
+            "project_id" => @project.id,
+            "source_id" => original_a_change.id,
+            "source_type_id" => Type.change.id,
+            "last_modified_at" => changeset.committed_on,
+            "registered_at" => changeset.committed_on,
+            "container_id" => repository.id,
+            "container_type_id" => Type.repository.id,
+            "title" => "/recopied/a.txt@3",
+            "content" => "FILE: a.txt\n",
+            "custom_field_id" => null_number,
+            "is_private" => null_boolean,
+            "is_container_private" => null_boolean,
+            "tag_ids" => [Tag.extension("txt").id],
+          },
+          {
+            "project_id" => @project.id,
+            "source_id" => original_b_change.id,
+            "source_type_id" => Type.change.id,
+            "last_modified_at" => changeset.committed_on,
+            "registered_at" => changeset.committed_on,
+            "container_id" => repository.id,
+            "container_type_id" => Type.repository.id,
+            "title" => "/recopied/b.txt@3",
+            "content" => "FILE: b.txt\n",
+            "custom_field_id" => null_number,
+            "is_private" => null_boolean,
+            "is_container_private" => null_boolean,
+            "tag_ids" => [Tag.extension("txt").id],
+          },
+        ],
+        [
+          a_target.attributes.except("id"),
+          b_target.attributes.except("id"),
+        ])
+      end
+    end
+
+    def test_copy_outside_directory_and_change_files
+      Dir.mktmpdir do |dir|
+        repository_url = build_copy_directory_and_change_files_repository(dir)
+        repository = Repository::Subversion.create(:project => @project,
+                                                   :url => "#{repository_url}/copied")
+        repository.fetch_changesets
+        # Synchronize processes the change of the copy again.
+        copy_change = Change.find_by!(path: "/copied")
+        ChangeMapper.redmine_mapper(copy_change).upsert_fts_target
+
+        changeset = repository.changesets.find_by!(revision: "3")
+        b_change = changeset.filechanges.find_by!(path: "/copied/b.txt")
+        targets = Target.where(container_id: repository.id,
+                               container_type_id: Type.repository.id)
+        assert_equal([
+          {
+            "project_id" => @project.id,
+            "source_id" => b_change.id,
+            "source_type_id" => Type.change.id,
+            "last_modified_at" => changeset.committed_on,
+            "registered_at" => changeset.committed_on,
+            "container_id" => repository.id,
+            "container_type_id" => Type.repository.id,
+            "title" => "/copied/b.txt@3",
+            "content" => "FILE: modified b.txt\n",
+            "custom_field_id" => null_number,
+            "is_private" => null_boolean,
+            "is_container_private" => null_boolean,
+            "tag_ids" => [Tag.extension("txt").id],
+          },
+        ],
+        targets.collect {|target| target.attributes.except("id")})
       end
     end
 

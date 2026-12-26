@@ -267,6 +267,27 @@ module SubversionRepositoryBuilder
     repository_url
   end
 
+  def build_copy_directory_twice_repository(dir)
+    repository_url = build_copy_directory_repository(dir)
+    run_command("svn", "copy",
+                "#{repository_url}/copied", "#{repository_url}/recopied",
+                "-m", "Copy copied to recopied")
+    repository_url
+  end
+
+  def build_copy_directory_and_change_files_repository(dir)
+    repository_url = build_copy_directory_repository(dir)
+    work_path = File.join(dir, "work")
+    run_command("svn", "checkout", repository_url, work_path)
+    run_command("svn", "rm", File.join(work_path, "copied", "a.txt"))
+    File.write(File.join(work_path, "copied", "b.txt"),
+               "FILE: modified b.txt\n")
+    run_command("svn", "commit",
+                "-m", "Remove copied/a.txt and modify copied/b.txt",
+                work_path)
+    repository_url
+  end
+
   def build_move_directory_with_deleted_file_repository(dir)
     repository_url = create_test_repository(dir)
     # Checkout to perform both `move` and `rm` in the same commit.
@@ -354,6 +375,17 @@ module SubversionRepositoryBuilder
     run_command("svn", "import",
                 path, "#{repository_url}/dir/a&b.txt",
                 "-m", "Add dir/a&b.txt")
+    repository_url
+  end
+
+  def build_percent_file_name_repository(dir)
+    repository_url = create_test_repository(dir)
+    path = File.join(dir, "a%20b.txt")
+    File.write(path, "FILE: a%20b.txt\n")
+    # "%" must be escaped as "%25" in URL.
+    run_command("svn", "import",
+                path, "#{repository_url}/dir/a%2520b.txt",
+                "-m", "Add dir/a%20b.txt")
     repository_url
   end
 end

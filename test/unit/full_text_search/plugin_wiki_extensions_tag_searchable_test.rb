@@ -2,9 +2,6 @@ require File.expand_path("../../../test_helper", __FILE__)
 
 module FullTextSearch
   class PluginWikiExtensionsTagSearchableText < ActiveSupport::TestCase
-    fixtures :projects
-    fixtures :wikis
-
     def setup
       unless defined?(WikiExtensionsTagRelation)
         skip 'redmine_wiki_extensions is not installed'

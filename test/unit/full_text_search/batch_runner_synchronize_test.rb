@@ -5,44 +5,32 @@ module FullTextSearch
     include PrettyInspectable
     include SubversionRepositoryBuilder
 
-    fixtures :attachments
-    fixtures :boards
-    fixtures :changes
-    fixtures :changesets
-    fixtures :custom_fields
-    fixtures :custom_fields_projects
-    fixtures :custom_values
-    fixtures :documents
-    fixtures :enabled_modules
-    fixtures :enumerations
-    fixtures :issue_statuses
-    fixtures :issues
-    fixtures :journals
-    fixtures :messages
-    fixtures :news
-    fixtures :projects
-    fixtures :projects_trackers
-    fixtures :repositories
-    fixtures :roles
-    fixtures :trackers
-    fixtures :users
-    fixtures :versions
-    fixtures :wiki_pages
-    fixtures :wikis
-
     def setup
       Target.destroy_all
       runner = BatchRunner.new
       runner.synchronize
     end
 
-    def test_new
+    def test_new_issue
       issue = Issue.generate!
       target = Target.where(source_type_id: Type.issue.id,
                             source_id: issue.id).first
       target.destroy!
       runner = BatchRunner.new
       assert_difference("Target.count") do
+        runner.synchronize
+      end
+    end
+
+    def test_new_issue_with_journal
+      issue = Issue.generate!
+      journal = Journal.create!(journalized: issue,
+                                user: User.find(2),
+                                notes: "note")
+      issue.to_fts_target.destroy!
+      journal.to_fts_target.destroy!
+      runner = BatchRunner.new
+      assert_difference("Target.count", 2) do
         runner.synchronize
       end
     end
@@ -74,6 +62,21 @@ module FullTextSearch
       assert_difference("Target.count", repository_info.files.size) do
         runner.synchronize_repositories(project: project)
       end
+    end
+
+    def test_subversion_repository_text_extraction_yet
+      project = Project.find(3)
+      url = self.class.subversion_repository_url
+      repository = Repository::Subversion.create(:project => project,
+                                                 :url => url)
+      repository.fetch_changesets
+      target = Target.changes.where.not(content: "").first
+      content = target.content
+      target.update!(content: "",
+                     tag_ids: target.tag_ids + [Tag.text_extraction_yet.id])
+      runner = BatchRunner.new
+      runner.synchronize_repositories(project: project)
+      assert_equal(content, target.reload.content)
     end
 
     def test_subversion_repository_sub_path
@@ -111,6 +114,43 @@ module FullTextSearch
                        Target.find_by(title: "/renamed/a.txt@2").id,
                        Target.find_by(title: "/renamed/b.txt@2").id,
                      ])
+      end
+    end
+
+    def test_subversion_repository_deleted_directory
+      project = Project.find(3)
+      Dir.mktmpdir do |dir|
+        repository_url = build_delete_directory_repository(dir)
+        repository = Repository::Subversion.create(:project => project,
+                                                   :url => repository_url)
+        repository.fetch_changesets
+
+        runner = BatchRunner.new
+        runner.synchronize(project: project)
+        assert_equal([],
+                     Target
+                       .where(container_id: repository.id,
+                              container_type_id: Type.repository.id)
+                       .pluck(:title))
+      end
+    end
+
+    def test_subversion_repository_replaced_directory
+      project = Project.find(3)
+      Dir.mktmpdir do |dir|
+        repository_url = build_replace_directory_with_move_repository(dir)
+        repository = Repository::Subversion.create(:project => project,
+                                                   :url => repository_url)
+        repository.fetch_changesets
+
+        c_target = Target.find_by(title: "/dir/c.txt@3")
+        assert_not_nil(c_target, "Expected /dir/c.txt@3 to be indexed")
+        runner = BatchRunner.new
+        assert_no_difference("Target.count") do
+          runner.synchronize(project: project)
+        end
+        assert_equal(c_target.id,
+                     Target.find_by(title: "/dir/c.txt@3").id)
       end
     end
 
@@ -206,6 +246,21 @@ module FullTextSearch
       issue.delete
       runner = BatchRunner.new
       assert_difference("Target.count", -1) do
+        runner.synchronize
+      end
+    end
+
+    def test_outdated_missing_record
+      issue = Issue.generate!
+      targets = Target.where(source_type_id: Type.issue.id,
+                             source_id: issue.id)
+      # Simulate that the issue is deleted after outdated targets are selected.
+      issue.delete
+      IssueMapper.stubs(:orphan_fts_targets).returns(Target.none)
+      IssueMapper.stubs(:outdated_fts_targets).returns(targets)
+
+      runner = BatchRunner.new
+      assert_no_difference("Target.count") do
         runner.synchronize
       end
     end
@@ -479,18 +534,6 @@ module FullTextSearch
   class BatchRunnerSynchronizeTestLater < ActiveSupport::TestCase
     include ActiveJob::TestHelper
 
-    fixtures :attachments
-    fixtures :documents
-    fixtures :enabled_modules
-    fixtures :enumerations
-    fixtures :issue_statuses
-    fixtures :issues
-    fixtures :projects
-    fixtures :projects_trackers
-    fixtures :roles
-    fixtures :trackers
-    fixtures :users
-
     def queue_adapter_for_test
       ActiveJob::QueueAdapters::TestAdapter.new
     end
@@ -518,18 +561,6 @@ module FullTextSearch
 
   class BatchRunnerJobPriorityTest < ActiveSupport::TestCase
     include ActiveJob::TestHelper
-
-    fixtures :attachments
-    fixtures :documents
-    fixtures :enabled_modules
-    fixtures :enumerations
-    fixtures :issue_statuses
-    fixtures :issues
-    fixtures :projects
-    fixtures :projects_trackers
-    fixtures :roles
-    fixtures :trackers
-    fixtures :users
 
     def queue_adapter_for_test
       ActiveJob::QueueAdapters::TestAdapter.new

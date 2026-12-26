@@ -5,14 +5,6 @@ module FullTextSearch
     include PrettyInspectable
     include NullValues
 
-    fixtures :enumerations
-    fixtures :issue_statuses
-    fixtures :issues
-    fixtures :projects
-    fixtures :projects_trackers
-    fixtures :trackers
-    fixtures :users
-
     def test_save
       filename = "testfile.txt"
       file = uploaded_test_file(filename, "text/plain")
@@ -88,14 +80,6 @@ module FullTextSearch
 
   class AttachmentExtractTest < ActiveSupport::TestCase
     include PrettyInspectable
-
-    fixtures :enumerations
-    fixtures :issue_statuses
-    fixtures :issues
-    fixtures :projects
-    fixtures :projects_trackers
-    fixtures :trackers
-    fixtures :users
 
     def setup
       @server = nil
@@ -300,6 +284,23 @@ module FullTextSearch
                    ])
     end
 
+    def test_unreadable
+      file = uploaded_test_file("testfile.txt", "text/plain")
+      attachment = Attachment.generate!(file: file)
+      FileUtils.rm(attachment.diskfile)
+      mapper = AttachmentMapper.redmine_mapper(attachment)
+      mapper.upsert_fts_target
+      target = attachment.to_fts_target
+      assert_equal([
+                     "",
+                     [Tag.text_extraction_error.id],
+                   ],
+                   [
+                     target.content,
+                     target.tag_ids & Tag.text_extraction_ids,
+                   ])
+    end
+
     def test_server_url
       setup_server
       filename = "one-page.pdf"
@@ -333,14 +334,6 @@ module FullTextSearch
   end
 
   class AttachmentExtractRetryTest < ActiveSupport::TestCase
-    fixtures :enumerations
-    fixtures :issue_statuses
-    fixtures :issues
-    fixtures :projects
-    fixtures :projects_trackers
-    fixtures :trackers
-    fixtures :users
-
     def with_unavailable_server
       dummy_server_settings = {
         plugin_full_text_search: {
