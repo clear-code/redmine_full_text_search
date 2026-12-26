@@ -75,10 +75,26 @@ JOIN repositories
             #
             # If delete is executed in `replay`, it may delete files added after this commit.
             # Therefore, `replay` does not perform the delete.
-            find_old_fts_targets(descendants: true).destroy_all
+            #
+            # `@record` is processed again without `replay` by synchronize.
+            # So we don't delete `fts_targets` that are already replaced.
+            revision = changeset.revision.to_i
+            find_old_fts_targets(descendants: true).find_each do |fts_target|
+              fts_target_revision = fts_target.title.rpartition("@").last.to_i
+              fts_target.destroy if fts_target_revision < revision
+            end
           end
 
           return unless @record.from_path
+
+          if RepositoryEntry.out_of_sub_path?(repository, @record.from_path)
+            # Files out of the sub path aren't search targets, so they don't have `fts_target`.
+            # We register the files in the directory here.
+            upsert_fts_targets_for_outside_directory(repository,
+                                                     changeset,
+                                                     options)
+            return
+          end
 
           # NOTE: We currently don't support copy, for the following reasons:
           # * It seems unlikely that someone would commit the exact same files with only a copy.
@@ -90,6 +106,9 @@ JOIN repositories
         end
         return unless entry.file?
         return if find_newer_fts_targets.exists?
+        # `@record` is processed again by synchronize even if the file is
+        # already deleted in later revisions. We skip such a file.
+        return if parent_directory_deleted_later?(repository, changeset, @record.path)
 
         fts_target = nil
         current_fts_target = find_fts_target
@@ -112,14 +131,9 @@ JOIN repositories
         end
         fts_target ||= find_old_fts_targets.first
         fts_target ||= current_fts_target
-        fts_target.title = target_title
+        set_common_attributes(fts_target, @record.path, changeset)
         fts_target.source_id = @record.id
         fts_target.source_type_id = Type[@record.class].id
-        fts_target.container_id = repository.id
-        fts_target.container_type_id = Type.repository.id
-        fts_target.project_id = repository.project_id
-        fts_target.last_modified_at = changeset.committed_on
-        fts_target.registered_at = changeset.committed_on
         fts_target.tag_ids = extract_tag_ids_from_path(@record.path)
         if fts_target.changed?
           # Since the purpose of `replay` is to update the title when performing directory operations,
@@ -142,29 +156,42 @@ JOIN repositories
       end
     end
 
+    def upsert_fts_target_for_outside_file(path, changeset, options={})
+      fts_target = find_fts_target
+      return if fts_target.persisted?
+
+      set_common_attributes(fts_target, path, changeset)
+      fts_target.tag_ids = extract_tag_ids_from_path(path)
+      prepare_text_extraction(fts_target)
+      fts_target.save!
+      extract_content(fts_target, options)
+    end
+
     def extract_text(retryable: false)
       changeset = @record.changeset
       repository = changeset.repository
       return if repository.nil?
-      entry = RepositoryEntry.new(repository,
-                                  @record.path,
-                                  changeset.identifier)
-      return unless entry.file?
 
       fts_target = find_fts_target
       return unless fts_target.persisted?
 
+      # `fts_target.title` has the latest path, so we use it instead of `@record.path`.
+      # See `upsert_fts_target_for_moved_file` and `upsert_fts_target_for_outside_file`.
+      path, _, identifier = fts_target.title.rpartition("@")
+      entry = RepositoryEntry.new(repository, path, identifier)
+      return unless entry.file?
+
       # TODO: Check property for content type
       content_type = nil
       metadata = [
-        ["path", @record.path],
+        ["path", path],
         # ["content-type", content_type],
       ]
       content = run_text_extractor(fts_target,
                                    metadata,
                                    retryable: retryable) do |extractor|
         entry.cat do |input|
-          extractor.extract(Pathname(@record.path),
+          extractor.extract(Pathname(path),
                             input,
                             content_type)
         end
@@ -174,8 +201,14 @@ JOIN repositories
     end
 
     private
-    def target_title
-      "#{@record.path}@#{@record.changeset.identifier}"
+    def set_common_attributes(fts_target, path, changeset)
+      repository = changeset.repository
+      fts_target.title = "#{path}@#{changeset.identifier}"
+      fts_target.container_id = repository.id
+      fts_target.container_type_id = Type.repository.id
+      fts_target.project_id = repository.project_id
+      fts_target.last_modified_at = changeset.committed_on
+      fts_target.registered_at = changeset.committed_on
     end
 
     def directory_move_source?
@@ -217,6 +250,89 @@ JOIN repositories
         .where(changesets: {id: (@record.changeset_id + 1)..Float::INFINITY})
     end
 
+    def find_later_changes(repository, changeset, path)
+      # Changes of the file in the changeset or later.
+      Change
+        .joins(:changeset)
+        .where(changesets: {
+            repository_id: repository.id,
+            id: changeset.id..Float::INFINITY,
+          },
+          path: path)
+    end
+
+    def find_previous_change(repository, path)
+      Change
+        .joins(changeset: :repository)
+        .where(repositories: {id: repository.id},
+               changesets: {id: -Float::INFINITY...@record.changeset_id},
+               path: path)
+        .order("changesets.id")
+        .last
+    end
+
+    def find_original_change(repository, path, changeset_id)
+      changes =
+        Change
+          .joins(:changeset)
+          .where(changesets: {
+                   repository_id: repository.id,
+                   id: -Float::INFINITY...changeset_id,
+                 })
+
+      # If a directory is copied or moved, only the change of the directory is recorded.
+      # So we also check parent directories.
+      paths = [path]
+      until paths.last == "/"
+        paths << File.dirname(paths.last)
+      end
+      change =
+        changes
+          .where(path: path)
+          .or(changes.where(path: paths).where.not(from_path: nil))
+          .order("changesets.id", :path)
+          .last
+      return unless change
+      # This is the change of the file itself.
+      return change if change.path == path
+
+      from_path = change.from_path + path.delete_prefix(change.path)
+      find_original_change(repository, from_path, change.changeset_id)
+    end
+
+    def parent_directory_deleted_later?(repository, changeset, path)
+      parent_paths = Pathname(path).ascend.drop(1).collect(&:to_s)
+      deleted_change =
+        Change
+          .joins(:changeset)
+          .where(changesets: {
+              repository_id: repository.id,
+              id: (changeset.id + 1)..Float::INFINITY,
+            },
+            path: parent_paths,
+            action: ["D", "R"])
+          .order("changesets.id")
+          .first
+      return false unless deleted_change
+
+      # We know that the directory doesn't exist by `deleted_change`.
+      # And if there is no move history, it's deleted.
+      # If there is `from_path`, we can judge that it's moved.
+      moved_change = Change.find_by(changeset_id: deleted_change.changeset_id,
+                                    from_path: deleted_change.path)
+      return true unless moved_change
+
+      # The file may be changed or deleted after the move.
+      moved_changeset = deleted_change.changeset
+      moved_path = moved_change.path + path.delete_prefix(deleted_change.path)
+      return true if moved_path == path
+      return true if find_later_changes(repository, moved_changeset, moved_path).exists?
+
+      # There is no change of the file in the moved path.
+      # So we check changes of its parent directories in the same way.
+      parent_directory_deleted_later?(repository, moved_changeset, moved_path)
+    end
+
     def each_entries(repository, path, identifier, &block)
       entries = repository.scm.entries(repository.relative_path(path), identifier)
       return unless entries
@@ -244,14 +360,7 @@ JOIN repositories
     def upsert_fts_target_for_moved_file(repository, changeset, new_path, from_path)
       # If `change` in `path` is a directory, there are no `change` operations on files.
       # Therefore, link the `change` from the previous version of the target file to `fts_target`.
-      from_change =
-        Change
-          .joins(changeset: :repository)
-          .where(repositories: {id: repository.id},
-                 changesets: {id: -Float::INFINITY...@record.changeset_id},
-                 path: from_path)
-          .order("changesets.id")
-          .last
+      from_change = find_previous_change(repository, from_path)
       fts_target =
         if from_change
           Target.find_by(source_id: from_change.id,
@@ -280,12 +389,7 @@ JOIN repositories
         return
       end
 
-      fts_target.title = "#{new_path}@#{changeset.identifier}"
-      fts_target.container_id = repository.id
-      fts_target.container_type_id = Type.repository.id
-      fts_target.project_id = repository.project_id
-      fts_target.last_modified_at = changeset.committed_on
-      fts_target.registered_at = changeset.committed_on
+      set_common_attributes(fts_target, new_path, changeset)
       # Keep the text extraction tags. Otherwise a move that happens while
       # the extraction is still pending would drop `text_extraction_yet`
       # and the target would stay without its content forever.
@@ -295,6 +399,24 @@ JOIN repositories
 
       # Since the file's content should be the same, we don't re-fetch it
       fts_target.save!
+    end
+
+    def upsert_fts_targets_for_outside_directory(repository, changeset, options)
+      # `from_path` is out of the sub path, so we use `path`.
+      each_entries(repository, @record.path, changeset.identifier) do |path|
+        # This change may be processed again by synchronize. We check that the file isn't
+        # changed after this change so that only the latest state is registered.
+        next if find_later_changes(repository, changeset, path).exists?
+        next if parent_directory_deleted_later?(repository, changeset, path)
+
+        # Redmine has changes from the repository root even if a sub path is registered.
+        # We use the change of `from_path` as the source of `fts_target`.
+        from_path = @record.from_path + path.delete_prefix(@record.path)
+        from_change = find_original_change(repository, from_path, @record.changeset_id)
+        next unless from_change
+        mapper = @mapper.redmine_mapper(from_change)
+        mapper.upsert_fts_target_for_outside_file(path, changeset, options)
+      end
     end
   end
 

@@ -72,8 +72,8 @@ module FullTextSearch
       false
     end
 
-    def target_projects
-      @target_projects ||= compute_target_projects
+    def target_project
+      @target_project ||= compute_target_project
     end
 
     def target_project_ids
@@ -81,7 +81,7 @@ module FullTextSearch
     end
 
     def choose_one_project?
-      target_projects.is_a?(Project)
+      target_project.present?
     end
 
     def q
@@ -198,6 +198,60 @@ module FullTextSearch
       Project.where(condition).pluck(:id)
     end
 
+    def only_own_issues_visible_project_ids
+      return [] unless user.logged?
+      not_own_condition = Project.allowed_to_condition(user, :view_issues) do |role|
+        if role.issues_visibility == "own"
+          "1=0"
+        else
+          "1=1"
+        end
+      end
+      # Exclude projects where the user has a role other than "own".
+      # So only projects where the user has only "own" roles remain.
+      viewable_project_ids("issues") - Project.where(not_own_condition).pluck(:id)
+    end
+
+    def tracker_visible_project_ids(tracker, is_private)
+      condition = Project.allowed_to_condition(user, :view_issues) do |role|
+        # If others' issues aren't visible, `only_own_issues_visible_project_ids`
+        # is enough.
+        # So check whether others' issues are also visible.
+        if others_issues_visible?(role, is_private) and
+           role.permissions_tracker?(:view_issues, tracker)
+          "1=1"
+        else
+          "1=0"
+        end
+      end
+      Project.where(condition).pluck(:id)
+    end
+
+    def invisible_tracker_project_ids(is_private)
+      if is_private
+        # If private issues are visible, own issues are also visible.
+        # So don't exclude own issues.
+        project_ids = all_private_issues_visible_project_ids
+      else
+        # Projects where issues other than own issues are also visible.
+        project_ids =
+          viewable_project_ids("issues") - only_own_issues_visible_project_ids
+      end
+      # Remove projects where all trackers are visible.
+      # The rest have invisible trackers.
+      project_ids - tracker_visible_project_ids(nil, is_private)
+    end
+
+    def own_issue_ids(project_ids)
+      Issue
+        .visible(user)
+        .where(project_id: project_ids)
+        .where("author_id = ? OR assigned_to_id IN (?)",
+               user.id,
+               [user.id] + user.groups.pluck(:id))
+        .pluck(:id)
+    end
+
     def private_notes_visible_project_ids
       Project.allowed_to(user, :view_private_notes).pluck(:id)
     end
@@ -209,45 +263,45 @@ module FullTextSearch
     end
 
     private
-    def compute_target_projects
+    def compute_target_project
       case scope
-      when "all"
+      when "all", "bookmarks", "my_projects", "subprojects"
         nil
-      when "my_projects"
-        # Convert to an array because it's an Active Record relation.
-        # Because the subsequent processing expects an Array.
-        user.projects.to_a
-      when "subprojects"
-        @project ? (@project.self_and_descendants.active.to_a) : nil
       else
         @project
       end
     end
 
     def compute_target_project_ids
-      projects = target_projects
-      case projects
-      when Array
-        target_projects.map(&:id) & user.visible_project_ids
-      when Project
-        [target_projects.id] & user.visible_project_ids
-      else
+      case scope
+      when "all"
         user.visible_project_ids
+      when "bookmarks"
+        user.bookmarked_project_ids & user.visible_project_ids
+      when "my_projects"
+        user.projects.ids & user.visible_project_ids
+      when "subprojects"
+        return user.visible_project_ids unless @project
+        @project.self_and_descendants.active.ids & user.visible_project_ids
+      else
+        return user.visible_project_ids unless @project
+        [@project.id] & user.visible_project_ids
       end
     end
 
     def resolve_permission(type)
+      # See also the definitions of the permissions in Redmine:
+      # https://github.com/redmine/redmine/blob/7.0.4/lib/redmine/preparation.rb#L35-L167
       case type
       when "changes"
-        allow_type = "changesets"
+        :browse_repository
       when "journals"
-        allow_type = "issues"
+        :view_issues
       when "projects"
-        allow_type = "project"
+        :view_project
       else
-        allow_type = type
+        :"view_#{type}"
       end
-      :"view_#{allow_type}"
     end
 
     def compute_available_search_types
@@ -260,10 +314,9 @@ module FullTextSearch
       types = compute_available_search_types
       return types unless choose_one_project?
 
-      project = target_projects
       types.delete("projects")
       types.select do |type|
-        user.allowed_to?(resolve_permission(type), project)
+        user.allowed_to?(resolve_permission(type), target_project)
       end
     end
 
@@ -324,6 +377,21 @@ module FullTextSearch
       return to_enum(__method__) unless block_given?
       (tags || []).each do |tag_id|
         yield(Tag.find(Integer(tag_id, 10)))
+      end
+    end
+
+    # This follows `Issue#visible?` in Redmine.
+    # https://github.com/redmine/redmine/blob/7.0.4/app/models/issue.rb#L180-L203
+    def others_issues_visible?(role, is_private)
+      return !is_private unless user.logged?
+
+      case role.issues_visibility
+      when "all"
+        true
+      when "default"
+        !is_private
+      else
+        false
       end
     end
   end

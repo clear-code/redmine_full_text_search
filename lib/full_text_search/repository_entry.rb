@@ -1,5 +1,18 @@
 module FullTextSearch
   class RepositoryEntry
+    class << self
+      def out_of_sub_path?(repository, path)
+        return false unless repository.is_a?(Repository::Subversion)
+        # Subversion can register a repository with a sub path such as
+        # `file:///repository/dir`. Redmine creates `Change` for all
+        # changed paths from the repository root, but only files under
+        # the registered path (`/dir`) are search targets in that case.
+        sub_path = repository.scm.sub_path
+        return false if sub_path.empty?
+        not (path == sub_path or path.start_with?("#{sub_path}/"))
+      end
+    end
+
     attr_reader :path
     def initialize(repository, path, identifier)
       @repository = repository
@@ -56,7 +69,9 @@ module FullTextSearch
           @repository.entry(relative_path, @identifier)
         else
           entries = fetch_entries(search_path)
-          entries&.detect {|entry| entry.name == search_name}
+          entries&.detect do |entry|
+            File.basename(entry.path) == search_name
+          end
         end
       end
     end
@@ -66,19 +81,14 @@ module FullTextSearch
     end
 
     def out_of_sub_path?
-      return false unless subversion?
-      # Subversion can register a repository with a sub path such as
-      # `file:///repository/dir`. Redmine creates `Change` for all
-      # changed paths from the repository root, but only files under
-      # the registered path (`/dir`) are search targets in that case.
-      sub_path = @repository.scm.sub_path
-      return false if sub_path.empty?
-      not (@path == sub_path or @path.start_with?("#{sub_path}/"))
+      self.class.out_of_sub_path?(@repository, @path)
     end
 
     @@cache_mutex = Mutex.new
     @@cached_entries = {}
-    MAX_CACHED_ENTRIES = 20_000 # No reason.
+    # Entries are reused only while the same changeset is processed.
+    # So we don't need to keep many entries.
+    MAX_CACHED_ENTRIES = 100
     def fetch_entries(path)
       trace("Fetched entries") do
         cache_key = [@repository.id, path, @identifier]

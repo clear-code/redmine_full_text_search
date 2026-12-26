@@ -65,7 +65,8 @@ module FullTextSearch
             .set(priority: UpsertTargetJob.priority + RELOAD_PRIORITY_OFFSET)
             .perform_later(mapper_class.name, target.source_id)
         else
-          source_record = target.source_record
+          source_record = mapper_class.redmine_class.find_by(id: target.source_id)
+          next unless source_record
           mapper = mapper_class.redmine_mapper(source_record)
           mapper.upsert_fts_target(extract_text: options.extract_text,
                                    extract_text_priority_offset: RELOAD_PRIORITY_OFFSET)
@@ -91,13 +92,19 @@ module FullTextSearch
       replay_change_directories_internal(options)
     end
 
-    def extract_text(ids: nil)
-      attachments = Target.where(source_type_id: Type.attachment.id)
-      attachments = attachments.where(id: ids) if ids
+    def extract_text(project: nil, ids: nil, yet_only: false)
+      options = Options.new(project)
+      targets = Target.where(source_type_id: [Type.attachment.id,
+                                              Type.change.id])
+      if options.project
+        targets = targets.where(project_id: options.project.id)
+      end
+      targets = targets.where(id: ids) if ids
+      targets = targets.tagged(Tag.text_extraction_yet.id) if yet_only
       bar = create_progress_bar("Extract",
-                                total: attachments.count)
-      attachments.find_each do |record|
-        record.mapper.redmine_mapper.extract_text
+                                total: targets.count)
+      targets.select(:id, :source_id, :source_type_id).find_each do |target|
+        target.mapper.redmine_mapper.extract_content(target, extract_text: :immediate)
         bar.advance
       end
       bar.finish
@@ -158,8 +165,11 @@ module FullTextSearch
             record = redmine_class.find_by(id: record_id)
             next unless record
             mapper = mapper_class.redmine_mapper(record)
+            # skip_associations: true
+            # Journals, attachments and custom values are synchronized as their own types.
             mapper.upsert_fts_target(extract_text: options.extract_text,
-                                     extract_text_priority_offset: SYNCHRONIZE_PRIORITY_OFFSET)
+                                     extract_text_priority_offset: SYNCHRONIZE_PRIORITY_OFFSET,
+                                     skip_associations: true)
           end
         end
         bar.finish
@@ -180,7 +190,9 @@ module FullTextSearch
         bar = bars["#{redmine_class.name}:Outdated"]
         bar.start
         bar.iterate(outdated_fts_targets.find_each) do |record|
-          mapper = mapper_class.redmine_mapper(record.source_record)
+          source_record = redmine_class.find_by(id: record.source_id)
+          next unless source_record
+          mapper = mapper_class.redmine_mapper(source_record)
           mapper.upsert_fts_target(extract_text: options.extract_text,
                                    extract_text_priority_offset: SYNCHRONIZE_PRIORITY_OFFSET)
         end
@@ -222,6 +234,14 @@ module FullTextSearch
       end
       existing_bar.finish
 
+      # Source IDs of targets whose text extraction is "yet" or "error".
+      # Targets whose text is already extracted don't have these tags.
+      need_extraction_source_ids = Set.new
+      Tag.text_extraction_ids.each do |tag_id|
+        source_ids = existing_targets.tagged(tag_id).pluck(:source_id)
+        need_extraction_source_ids.merge(source_ids)
+      end
+
       mapper_class = FullTextSearch::ChangeMapper
       unless repository.project.archived?
         list_bar = create_progress_bar("#{label}:List",
@@ -262,7 +282,11 @@ module FullTextSearch
             next
           end
 
-          existing_target_ids.delete(change.id)
+          if existing_target_ids.delete(change.id)
+            # The file is already registered.
+            # We upsert it again only when its text needs to be extracted.
+            next unless need_extraction_source_ids.include?(change.id)
+          end
           if options.upsert == :later
             UpsertTargetJob
               .set(priority: UpsertTargetJob.priority + SYNCHRONIZE_PRIORITY_OFFSET)

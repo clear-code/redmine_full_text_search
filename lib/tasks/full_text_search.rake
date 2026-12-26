@@ -88,9 +88,11 @@ namespace :full_text_search do
   namespace :text do
     desc "Extract texts"
     task :extract => :environment do
-      options = {}
       id = ENV["ID"]
+      options = {}
+      options[:project] = ENV["PROJECT"]
       options[:ids] = [Integer(id, 10)] if id.present?
+      options[:yet_only] = (ENV["YET_ONLY"] == "1")
       batch_runner = FullTextSearch::BatchRunner.new(show_progress: true)
       batch_runner.extract_text(**options)
       wait_queue.call

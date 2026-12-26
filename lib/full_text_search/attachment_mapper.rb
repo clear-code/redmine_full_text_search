@@ -109,8 +109,6 @@ JOIN projects
     end
 
     def extract_text(retryable: false)
-      return unless @record.readable?
-
       fts_target = find_fts_target
       return unless fts_target.persisted?
 
