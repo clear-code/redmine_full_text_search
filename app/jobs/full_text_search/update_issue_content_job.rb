@@ -4,6 +4,10 @@ module FullTextSearch
     queue_with_priority 15
 
     discard_on ActiveRecord::RecordNotFound
+    retry_on ActiveRecord::RecordNotUnique,
+             ActiveRecord::Deadlocked,
+             wait: :polynomially_longer,
+             attempts: 5
 
     def perform(record_class_name, record_id, action, options={})
       record_class = record_class_name.constantize
