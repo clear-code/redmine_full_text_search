@@ -831,4 +831,25 @@ module FullTextSearch
       end
     end
   end
+
+  class ChangeSubversionJobTest < ActiveSupport::TestCase
+    include ActiveJob::TestHelper
+
+    def queue_adapter_for_test
+      ActiveJob::QueueAdapters::TestAdapter.new
+    end
+
+    def test_retry_on_serialization_failure
+      url = self.class.subversion_repository_url
+      repository = Repository::Subversion.create(:project => Project.find(3),
+                                                 :url => url)
+      repository.fetch_changesets
+      change = Change.find_by!(path: "/subversion_test/.project")
+      Target.any_instance.stubs(:save!).raises(ActiveRecord::SerializationFailure)
+      assert_enqueued_with(job: UpsertTargetJob,
+                           args: [ChangeMapper.name, change.id]) do
+        UpsertTargetJob.perform_now(ChangeMapper.name, change.id)
+      end
+    end
+  end
 end
