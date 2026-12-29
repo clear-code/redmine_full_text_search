@@ -50,6 +50,19 @@ module FullTextSearch
       assert_equal(content, target.content)
     end
 
+    def test_deleted_source
+      file = uploaded_test_file("testfile.txt", "text/plain")
+      attachment = Attachment.generate!(file: file)
+      target = attachment.to_fts_target
+      # `delete_all` doesn't call `after_destroy`.
+      # So the record of `fts_targets` isn't removed.
+      Attachment.where(id: attachment.id).delete_all
+      runner = BatchRunner.new
+      assert_nothing_raised do
+        runner.extract_text(ids: [target.id])
+      end
+    end
+
     def test_yet_only
       targets = 2.times.collect do
         file = uploaded_test_file("testfile.txt", "text/plain")

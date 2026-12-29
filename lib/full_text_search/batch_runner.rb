@@ -103,9 +103,13 @@ module FullTextSearch
       targets = targets.tagged(Tag.text_extraction_yet.id) if yet_only
       bar = create_progress_bar("Extract",
                                 total: targets.count)
-      targets.select(:id, :source_id, :source_type_id).find_each do |target|
-        target.mapper.redmine_mapper.extract_content(target, extract_text: :immediate)
-        bar.advance
+      each_target = targets.select(:id, :source_id, :source_type_id).find_each
+      bar.iterate(each_target) do |target|
+        mapper_class = FullTextSearch.resolver.resolve(Type.find(target.source_type_id).name)
+        source_record = mapper_class.redmine_class.find_by(id: target.source_id)
+        next unless source_record
+        mapper = mapper_class.redmine_mapper(source_record)
+        mapper.extract_content(target, extract_text: :immediate)
       end
       bar.finish
     end
